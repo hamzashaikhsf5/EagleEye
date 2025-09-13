@@ -16,10 +16,23 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
       
       const token = authHeader.substring(7);
-      const decoded = jwt.verify(token, process.env.SESSION_SECRET || 'fallback-secret') as any;
+      if (!process.env.SESSION_SECRET) {
+        return null;
+      }
+      const decoded = jwt.verify(token, process.env.SESSION_SECRET) as any;
       return decoded.userId;
     } catch {
       return null;
+    }
+  }
+
+  // Helper function to check if user has admin role
+  async function isUserAdmin(userId: number): Promise<boolean> {
+    try {
+      const user = await storage.getUser(userId);
+      return user?.role === 'admin';
+    } catch (error) {
+      return false;
     }
   }
   
@@ -44,9 +57,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
       });
       
       // Generate JWT
+      if (!process.env.SESSION_SECRET) {
+        throw new Error('SESSION_SECRET environment variable is required');
+      }
       const token = jwt.sign(
         { userId: user.id, email: user.email },
-        process.env.SESSION_SECRET || 'fallback-secret',
+        process.env.SESSION_SECRET,
         { expiresIn: '7d' }
       );
       
@@ -74,9 +90,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
       
       // Generate JWT
+      if (!process.env.SESSION_SECRET) {
+        throw new Error('SESSION_SECRET environment variable is required');
+      }
       const token = jwt.sign(
         { userId: user.id, email: user.email },
-        process.env.SESSION_SECRET || 'fallback-secret',
+        process.env.SESSION_SECRET,
         { expiresIn: '7d' }
       );
       
@@ -100,6 +119,17 @@ export async function registerRoutes(app: Express): Promise<Server> {
   
   app.post("/api/courses", async (req, res) => {
     try {
+      const userId = getUserIdFromRequest(req);
+      if (!userId) {
+        return res.status(401).json({ message: "Unauthorized" });
+      }
+
+      // Check if user has admin role
+      const isAdmin = await isUserAdmin(userId);
+      if (!isAdmin) {
+        return res.status(403).json({ message: "Forbidden: Admin access required" });
+      }
+      
       const data = insertCourseSchema.parse(req.body);
       const course = await storage.createCourse(data);
       res.json({ ...course, id: course.id.toString() });
@@ -111,7 +141,22 @@ export async function registerRoutes(app: Express): Promise<Server> {
   
   app.put("/api/courses/:id", async (req, res) => {
     try {
+      const userId = getUserIdFromRequest(req);
+      if (!userId) {
+        return res.status(401).json({ message: "Unauthorized" });
+      }
+
+      // Check if user has admin role
+      const isAdmin = await isUserAdmin(userId);
+      if (!isAdmin) {
+        return res.status(403).json({ message: "Forbidden: Admin access required" });
+      }
+      
       const id = parseInt(req.params.id);
+      if (isNaN(id)) {
+        return res.status(400).json({ message: "Invalid course ID" });
+      }
+      
       const data = insertCourseSchema.partial().parse(req.body);
       const course = await storage.updateCourse(id, data);
       
@@ -128,7 +173,22 @@ export async function registerRoutes(app: Express): Promise<Server> {
   
   app.delete("/api/courses/:id", async (req, res) => {
     try {
+      const userId = getUserIdFromRequest(req);
+      if (!userId) {
+        return res.status(401).json({ message: "Unauthorized" });
+      }
+
+      // Check if user has admin role
+      const isAdmin = await isUserAdmin(userId);
+      if (!isAdmin) {
+        return res.status(403).json({ message: "Forbidden: Admin access required" });
+      }
+      
       const id = parseInt(req.params.id);
+      if (isNaN(id)) {
+        return res.status(400).json({ message: "Invalid course ID" });
+      }
+      
       const success = await storage.deleteCourse(id);
       
       if (!success) {
@@ -151,7 +211,18 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
       
       const credentials = await storage.getCredentials(userId);
-      res.json(credentials.map(cred => ({ ...cred, id: cred.id.toString(), userId: cred.userId.toString(), courseId: cred.courseId.toString() })));
+      res.json(credentials.map(cred => ({ 
+        id: cred.id.toString(), 
+        userId: cred.userId.toString(), 
+        courseId: cred.courseId.toString(),
+        username: cred.username,
+        lastVerifiedAt: cred.lastVerifiedAt,
+        status: cred.status,
+        notes: cred.notes,
+        createdAt: cred.createdAt,
+        updatedAt: cred.updatedAt
+        // passwordEncrypted is intentionally omitted for security
+      })));
     } catch (error) {
       console.error('Get credentials error:', error);
       res.status(500).json({ message: "Failed to fetch credentials" });
@@ -170,16 +241,32 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const data = credentialSchema.parse(req.body);
       
       // Convert to database format
+      const courseId = parseInt(data.courseId);
+      if (isNaN(courseId)) {
+        return res.status(400).json({ message: "Invalid course ID" });
+      }
+      
       const credential = await storage.createCredential({
         username: data.username,
         passwordEncrypted: data.passwordEncrypted,
         notes: data.notes || null,
         status: "unknown",
         userId,
-        courseId: parseInt(data.courseId)
+        courseId
       });
       
-      res.json({ ...credential, id: credential.id.toString(), userId: credential.userId.toString(), courseId: credential.courseId.toString() });
+      res.json({ 
+        id: credential.id.toString(), 
+        userId: credential.userId.toString(), 
+        courseId: credential.courseId.toString(),
+        username: credential.username,
+        lastVerifiedAt: credential.lastVerifiedAt,
+        status: credential.status,
+        notes: credential.notes,
+        createdAt: credential.createdAt,
+        updatedAt: credential.updatedAt
+        // passwordEncrypted is intentionally omitted for security
+      });
     } catch (error) {
       console.error('Create credential error:', error);
       res.status(400).json({ message: "Invalid credential data" });
@@ -194,7 +281,13 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
       
       const id = parseInt(req.params.id);
-      const data = insertCredentialSchema.partial().parse(req.body);
+      if (isNaN(id)) {
+        return res.status(400).json({ message: "Invalid credential ID" });
+      }
+      
+      // Use the legacy credentialSchema for validation (frontend format)
+      const { credentialSchema } = await import("@shared/schema");
+      const data = credentialSchema.partial().parse(req.body);
       
       // Verify ownership
       const credential = await storage.getCredential(id);
@@ -202,12 +295,36 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(404).json({ message: "Credential not found" });
       }
       
-      const updatedCredential = await storage.updateCredential(id, data);
+      // Convert to database format
+      const updateData: any = {};
+      if (data.username !== undefined) updateData.username = data.username;
+      if (data.passwordEncrypted !== undefined) updateData.passwordEncrypted = data.passwordEncrypted;
+      if (data.notes !== undefined) updateData.notes = data.notes || null;
+      if (data.courseId !== undefined) {
+        const courseId = parseInt(data.courseId);
+        if (isNaN(courseId)) {
+          return res.status(400).json({ message: "Invalid course ID" });
+        }
+        updateData.courseId = courseId;
+      }
+      
+      const updatedCredential = await storage.updateCredential(id, updateData);
       if (!updatedCredential) {
         return res.status(404).json({ message: "Credential not found" });
       }
       
-      res.json({ ...updatedCredential, id: updatedCredential.id.toString(), userId: updatedCredential.userId.toString(), courseId: updatedCredential.courseId.toString() });
+      res.json({ 
+        id: updatedCredential.id.toString(), 
+        userId: updatedCredential.userId.toString(), 
+        courseId: updatedCredential.courseId.toString(),
+        username: updatedCredential.username,
+        lastVerifiedAt: updatedCredential.lastVerifiedAt,
+        status: updatedCredential.status,
+        notes: updatedCredential.notes,
+        createdAt: updatedCredential.createdAt,
+        updatedAt: updatedCredential.updatedAt
+        // passwordEncrypted is intentionally omitted for security
+      });
     } catch (error) {
       console.error('Update credential error:', error);
       res.status(400).json({ message: "Invalid credential data" });
@@ -222,6 +339,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
       
       const id = parseInt(req.params.id);
+      if (isNaN(id)) {
+        return res.status(400).json({ message: "Invalid credential ID" });
+      }
       
       // Verify ownership
       const credential = await storage.getCredential(id);
@@ -250,6 +370,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
       
       const id = parseInt(req.params.id);
+      if (isNaN(id)) {
+        return res.status(400).json({ message: "Invalid credential ID" });
+      }
       
       // Verify ownership
       const credential = await storage.getCredential(id);

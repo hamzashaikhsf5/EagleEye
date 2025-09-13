@@ -22,8 +22,25 @@ app.use((req, res, next) => {
     const duration = Date.now() - start;
     if (path.startsWith("/api")) {
       let logLine = `${req.method} ${path} ${res.statusCode} in ${duration}ms`;
+      
+      // Redact sensitive data from logs
       if (capturedJsonResponse) {
-        logLine += ` :: ${JSON.stringify(capturedJsonResponse)}`;
+        const sensitiveFields = ["token", "passwordEncrypted", "password"];
+        const safeTruncate = (obj: any): any => {
+          if (typeof obj !== "object" || obj === null) return obj;
+          if (Array.isArray(obj)) return obj.map(safeTruncate);
+          
+          const redacted = { ...obj };
+          for (const field of sensitiveFields) {
+            if (field in redacted) {
+              redacted[field] = "[REDACTED]";
+            }
+          }
+          return redacted;
+        };
+        
+        const redactedResponse = safeTruncate(capturedJsonResponse);
+        logLine += ` :: ${JSON.stringify(redactedResponse)}`;
       }
 
       if (logLine.length > 80) {
