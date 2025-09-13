@@ -27,17 +27,13 @@ function AuthGuard({ children }: { children: React.ReactNode }) {
 }
 
 function Router() {
-  const { user } = useAuth();
-  
   return (
     <Switch>
       {/* Redirect root to appropriate page */}
-      <Route path="/" component={() => <Redirect to={user ? "/dashboard" : "/auth"} />} />
+      <Route path="/" component={RootRedirect} />
       
       {/* Auth page - only accessible when not logged in */}
-      <Route path="/auth">
-        {user ? <Redirect to="/dashboard" /> : <AuthPage />}
-      </Route>
+      <Route path="/auth" component={AuthRoute} />
       
       {/* Protected routes */}
       <Route path="/dashboard">
@@ -77,6 +73,16 @@ function Router() {
       <Route component={NotFound} />
     </Switch>
   );
+}
+
+function RootRedirect() {
+  const { user } = useAuth();
+  return <Redirect to={user ? "/dashboard" : "/auth"} />;
+}
+
+function AuthRoute() {
+  const { user } = useAuth();
+  return user ? <Redirect to="/dashboard" /> : <AuthPage />;
 }
 
 function App() {

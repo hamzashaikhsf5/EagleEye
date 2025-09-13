@@ -329,6 +329,58 @@ function getDefaultCourses(): Course[] {
 }
 
 function getDefaultBookings(): Booking[] {
-  // Return empty for now, bookings will be specific to logged-in users
-  return [];
+  // Get current user to create sample bookings
+  const user = getCurrentUser();
+  if (!user) return [];
+
+  const today = new Date();
+  const tomorrow = new Date(today);
+  tomorrow.setDate(today.getDate() + 1);
+  
+  const nextWeek = new Date(today);
+  nextWeek.setDate(today.getDate() + 7);
+  
+  const lastWeek = new Date(today);
+  lastWeek.setDate(today.getDate() - 7);
+  
+  const bookings: Booking[] = [
+    {
+      id: "bkg_001",
+      userId: user.id,
+      courseId: "crs_001", // Torrey Pines South
+      date: tomorrow.toISOString().split('T')[0],
+      time: "10:15",
+      players: 4,
+      status: "confirmed",
+      bookingRef: "TP2024001234",
+      createdAt: "2025-01-01T00:00:00.000Z",
+      updatedAt: "2025-01-01T00:00:00.000Z"
+    },
+    {
+      id: "bkg_002",
+      userId: user.id,
+      courseId: "crs_002", // Bethpage Black
+      date: nextWeek.toISOString().split('T')[0],
+      time: "08:30",
+      players: 2,
+      status: "pending",
+      createdAt: "2025-01-01T00:00:00.000Z",
+      updatedAt: "2025-01-01T00:00:00.000Z"
+    },
+    {
+      id: "bkg_003",
+      userId: user.id,
+      courseId: "crs_003", // Pebble Beach
+      date: lastWeek.toISOString().split('T')[0],
+      time: "13:00",
+      players: 4,
+      status: "confirmed",
+      bookingRef: "PB2024567890",
+      createdAt: "2024-12-15T00:00:00.000Z",
+      updatedAt: "2024-12-15T00:00:00.000Z"
+    }
+  ];
+  
+  localStorage.setItem(STORAGE_KEYS.BOOKINGS, JSON.stringify(bookings));
+  return bookings;
 }
