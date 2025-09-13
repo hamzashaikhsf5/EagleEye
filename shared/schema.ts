@@ -1,53 +1,133 @@
 import { z } from "zod";
+import { serial, varchar, text, timestamp, integer, pgTable } from "drizzle-orm/pg-core";
+import { relations } from "drizzle-orm";
+import { createInsertSchema } from "drizzle-zod";
 
-// User auth (MVP local only)
+// Drizzle table definitions
+export const users = pgTable("users", {
+  id: serial("id").primaryKey(),
+  email: varchar("email", { length: 255 }).notNull().unique(),
+  password: varchar("password", { length: 255 }).notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const courses = pgTable("courses", {
+  id: serial("id").primaryKey(),
+  name: varchar("name", { length: 255 }).notNull(),
+  city: varchar("city", { length: 100 }),
+  state: varchar("state", { length: 50 }),
+  bookingSiteUrl: text("booking_site_url"),
+  bookingProvider: varchar("booking_provider", { length: 100 }),
+  notes: text("notes"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const credentials = pgTable("credentials", {
+  id: serial("id").primaryKey(),
+  userId: integer("user_id").references(() => users.id).notNull(),
+  courseId: integer("course_id").references(() => courses.id).notNull(),
+  username: varchar("username", { length: 255 }).notNull(),
+  passwordEncrypted: varchar("password_encrypted", { length: 255 }),
+  lastVerifiedAt: timestamp("last_verified_at"),
+  status: varchar("status", { length: 20 }).notNull().default("unknown"),
+  notes: text("notes"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const bookings = pgTable("bookings", {
+  id: serial("id").primaryKey(),
+  userId: integer("user_id").references(() => users.id).notNull(),
+  courseId: integer("course_id").references(() => courses.id).notNull(),
+  date: varchar("date", { length: 10 }).notNull(), // YYYY-MM-DD
+  time: varchar("time", { length: 5 }).notNull(),  // HH:mm
+  players: integer("players").notNull(),
+  status: varchar("status", { length: 20 }).notNull().default("unknown"),
+  bookingRef: varchar("booking_ref", { length: 100 }),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+// Relations
+export const usersRelations = relations(users, ({ many }) => ({
+  credentials: many(credentials),
+  bookings: many(bookings),
+}));
+
+export const coursesRelations = relations(courses, ({ many }) => ({
+  credentials: many(credentials),
+  bookings: many(bookings),
+}));
+
+export const credentialsRelations = relations(credentials, ({ one }) => ({
+  user: one(users, {
+    fields: [credentials.userId],
+    references: [users.id],
+  }),
+  course: one(courses, {
+    fields: [credentials.courseId],
+    references: [courses.id],
+  }),
+}));
+
+export const bookingsRelations = relations(bookings, ({ one }) => ({
+  user: one(users, {
+    fields: [bookings.userId],
+    references: [users.id],
+  }),
+  course: one(courses, {
+    fields: [bookings.courseId],
+    references: [courses.id],
+  }),
+}));
+
+// Type definitions for compatibility with existing frontend
 export type AuthUser = {
   id: string;
   email: string;
 };
 
-// Supported course
-export type Course = {
-  id: string;
-  name: string;
-  city?: string;
-  state?: string;
-  bookingSiteUrl?: string;
-  bookingProvider?: string; // e.g., EZLinks, Lightspeed, Unknown
-  notes?: string;           // e.g., "opens 7 days prior at 7:00am"
-  createdAt: string;
-  updatedAt: string;
-};
 
-// User credential (username/password only)
-export type Credential = {
-  id: string;
-  userId: string;
-  courseId: string;
-  username: string;
-  passwordEncrypted?: string; // placeholder field—MVP stores plain for mock only
-  lastVerifiedAt?: string;
-  status: "connected" | "invalid" | "unknown";
-  notes?: string;
-  createdAt: string;
-  updatedAt: string;
-};
+// Insert schemas using drizzle-zod
+export const insertUserSchema = createInsertSchema(users).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
 
-// Booked tee time (read-only display)
-export type Booking = {
-  id: string;
-  userId: string;
-  courseId: string;
-  date: string;     // YYYY-MM-DD
-  time: string;     // HH:mm
-  players: number;  // 1..4
-  status: "confirmed" | "failed" | "pending" | "unknown";
-  bookingRef?: string;  // optional ref/confirmation
-  createdAt: string;
-  updatedAt: string;
-};
+export const insertCourseSchema = createInsertSchema(courses).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
 
-// Zod schemas for validation
+export const insertCredentialSchema = createInsertSchema(credentials).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+  lastVerifiedAt: true,
+});
+
+export const insertBookingSchema = createInsertSchema(bookings).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+
+// Inferred types
+export type User = typeof users.$inferSelect;
+export type Course = typeof courses.$inferSelect;
+export type Credential = typeof credentials.$inferSelect;
+export type Booking = typeof bookings.$inferSelect;
+
+export type InsertUser = z.infer<typeof insertUserSchema>;
+export type InsertCourse = z.infer<typeof insertCourseSchema>;
+export type InsertCredential = z.infer<typeof insertCredentialSchema>;
+export type InsertBooking = z.infer<typeof insertBookingSchema>;
+
+// Legacy Zod schemas for validation (keeping for frontend compatibility)
 export const authUserSchema = z.object({
   email: z.string().email("Please enter a valid email address"),
   password: z.string().min(6, "Password must be at least 6 characters"),
@@ -70,5 +150,3 @@ export const credentialSchema = z.object({
 });
 
 export type InsertAuthUser = z.infer<typeof authUserSchema>;
-export type InsertCourse = z.infer<typeof courseSchema>;
-export type InsertCredential = z.infer<typeof credentialSchema>;
