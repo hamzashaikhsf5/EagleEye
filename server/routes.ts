@@ -165,11 +165,18 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(401).json({ message: "Unauthorized" });
       }
       
-      const data = insertCredentialSchema.parse(req.body);
+      // Use the legacy credentialSchema for validation (frontend format)
+      const { credentialSchema } = await import("@shared/schema");
+      const data = credentialSchema.parse(req.body);
+      
+      // Convert to database format
       const credential = await storage.createCredential({
-        ...data,
+        username: data.username,
+        passwordEncrypted: data.passwordEncrypted,
+        notes: data.notes || null,
+        status: "unknown",
         userId,
-        courseId: parseInt(data.courseId.toString())
+        courseId: parseInt(data.courseId)
       });
       
       res.json({ ...credential, id: credential.id.toString(), userId: credential.userId.toString(), courseId: credential.courseId.toString() });
