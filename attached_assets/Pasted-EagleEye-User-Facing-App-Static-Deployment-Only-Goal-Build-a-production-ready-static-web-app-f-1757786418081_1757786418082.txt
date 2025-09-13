@@ -1,0 +1,390 @@
+EagleEye – User-Facing App (Static Deployment Only)
+Goal
+ Build a production-ready, static web app for “TeeTime Agent” that lets users:
+sign up / sign in,
+
+
+add and manage their username/password credentials for supported golf courses (no OAuth/MFA),
+
+
+view their booked tee times, and
+
+
+browse the list of supported courses.
+
+
+This app does not perform bookings; it’s purely the user portal. It should be easily deployable on Replit’s static hosting today, and later connect to a separate VM backend via HTTP.
+
+Tech & Style
+Framework: React + Vite (SPA) or Next.js App Router with static export (choose one; ensure static build).
+
+
+Language: TypeScript.
+
+
+UI: Tailwind CSS.
+
+
+Form & Validation: React Hook Form + Zod.
+
+
+State: TanStack Query for data fetching (point to placeholder/mock API now).
+
+
+Routing: React Router (if Vite) or Next.js routes (if Next).
+
+
+Auth (Static-friendly): For MVP, build a lightweight email/password UI and persist “auth state” in localStorage only (no real server). Abstract it so we can swap to real backend later.
+
+
+Accessibility: WCAG-friendly components, keyboard navigable, labels/aria.
+
+
+Lint/Format: ESLint + Prettier.
+
+
+
+Pages & Routes
+/auth
+
+
+Tabs: Sign In | Create Account
+
+
+Fields (email, password).
+
+
+On success: set a mock JWT in localStorage and redirect to /dashboard.
+
+
+/dashboard (Authenticated)
+
+
+Header: app name, “Courses”, “Credentials”, “Bookings”, user menu.
+
+
+Cards:
+
+
+“Upcoming Bookings”: list with date, time, course, players, status.
+
+
+“Credentials Summary”: how many courses connected; CTA to “Add Credential”.
+
+
+“Supported Courses”: count + CTA to view all.
+
+
+/courses (Authenticated)
+
+
+Paginated/searchable list of supported courses (from a local JSON during MVP).
+
+
+Course card shows: name, city/state, booking provider (if known), and a detail drawer with notes (e.g., when tee times usually open).
+
+
+CTA “Connect Credential” opens modal to create credential for that course.
+
+
+/credentials (Authenticated)
+
+
+Table of connected course credentials: Course, Username (masked), Last Verified, Status.
+
+
+Actions: Add, Edit, Re-verify, Delete.
+
+
+Add/Edit Credential Modal:
+
+
+Fields: Course (select), Username, Password (masked), Notes (optional).
+
+
+Validation: all required except notes.
+
+
+“Test Login” button (for now, just simulate success/failure—no real network).
+
+
+Save writes to local mock API.
+
+
+/bookings (Authenticated)
+
+
+List of booked tee times (read-only): Course, Date, Time, Players, Status (Confirmed/Failed/Unknown), Booking Ref (optional).
+
+
+Empty state with helpful copy.
+
+
+/admin (Hidden toggle or env flag for MVP)
+
+
+Minimal interface to manually manage supported courses (since MVP is manual add):
+
+
+Add Course: name, booking_site_url, city, state, booking_provider (optional text), notes (e.g., “opens 7 days ahead at 7:00am”).
+
+
+Edit/Delete course.
+
+
+This writes to a local JSON file or in-memory mock; show how this would become a protected admin API later.
+
+
+/logout
+
+
+Clears localStorage auth and redirects to /auth.
+
+
+
+Data Models (TypeScript)
+// User auth (MVP local only)
+export type AuthUser = {
+  id: string;
+  email: string;
+};
+
+// Supported course
+export type Course = {
+  id: string;
+  name: string;
+  city?: string;
+  state?: string;
+  bookingSiteUrl?: string;
+  bookingProvider?: string; // e.g., EZLinks, Lightspeed, Unknown
+  notes?: string;           // e.g., “opens 7 days prior at 7:00am”
+  createdAt: string;
+  updatedAt: string;
+};
+
+// User credential (username/password only)
+export type Credential = {
+  id: string;
+  userId: string;
+  courseId: string;
+  username: string;
+  passwordEncrypted?: string; // placeholder field—MVP stores plain for mock only
+  lastVerifiedAt?: string;
+  status: "connected" | "invalid" | "unknown";
+  notes?: string;
+  createdAt: string;
+  updatedAt: string;
+};
+
+// Booked tee time (read-only display)
+export type Booking = {
+  id: string;
+  userId: string;
+  courseId: string;
+  date: string;     // YYYY-MM-DD
+  time: string;     // HH:mm
+  players: number;  // 1..4
+  status: "confirmed" | "failed" | "pending" | "unknown";
+  bookingRef?: string;  // optional ref/confirmation
+  createdAt: string;
+  updatedAt: string;
+};
+
+Note: The backend will eventually store credentials encrypted at rest (AES-256) with environment-level key management so Puppeteer can decrypt to login. For now, mock/stub only—do NOT ship real secrets in a static build.
+
+Mock API Layer (for Static MVP)
+Create a clean API client abstraction with these endpoints; for now, back them with in-memory or localStorage mocks so the UI works end-to-end. Later, we’ll swap in real HTTP calls to the VM backend.
+GET /api/me → returns current user from localStorage (mock).
+
+
+POST /api/auth/signin → stores mock token.
+
+
+POST /api/auth/signup → creates mock user + token.
+
+
+POST /api/auth/signout → clears token.
+
+
+GET /api/courses → list of supported courses (seed with 8–10 examples).
+
+
+POST /api/courses → (admin) add course.
+
+
+PUT /api/courses/:id → (admin) update.
+
+
+DELETE /api/courses/:id → (admin) delete.
+
+
+GET /api/credentials → user’s credentials.
+
+
+POST /api/credentials → add credential.
+
+
+PUT /api/credentials/:id → update credential.
+
+
+DELETE /api/credentials/:id → delete credential.
+
+
+POST /api/credentials/:id/test → simulate login test (random success/fail with toast).
+
+
+GET /api/bookings → list of user bookings (seed a few).
+
+
+Keep the API client in /lib/api.ts and expose hooks like useCourses, useCredentials, useBookings via TanStack Query.
+
+Components
+NavBar (auth-aware), PageShell (guards + bread crumbs), EmptyState, Table, Modal, Form (RHForm wrapper), Toast (headless UI or simple custom), ConfirmDialog, CopyableText.
+
+
+CredentialForm (course select, username, password, notes, Test Login).
+
+
+CourseCard (name, location, provider, notes).
+
+
+BookingCard (status pill, date/time, course name, players).
+
+
+
+UX/Flows (align with PRD decisions)
+Credentials: username/password only. No OAuth/MFA in MVP.
+
+
+Supported Courses: editable via Admin page only (manual add during MVP).
+
+
+Bookings: read-only list pulled from mock API.
+
+
+Security copy: Inline note that the backend stores credentials encrypted at rest (AES-256) post-MVP; this static UI only manages inputs.
+
+
+Empty states: Friendly guidance + CTAs.
+
+
+Error states: Clear toasts and inline field errors.
+
+
+
+Visuals
+Clean, minimal Tailwind.
+
+
+Cards with soft shadows/rounded corners.
+
+
+Status chips:
+
+
+credentials: connected | invalid | unknown
+
+
+bookings: confirmed | failed | pending | unknown
+
+
+
+Testing & Tooling
+Add basic unit tests for utility functions.
+
+
+Add a lightweight e2e smoke (Cypress or Playwright) for page navigation (optional).
+
+
+Include a README with:
+
+
+npm i && npm run dev
+
+
+npm run build && npm run preview
+
+
+How to flip ADMIN_MODE (env or URL flag like ?admin=1).
+
+
+
+Seed Data (example JSON)
+Create /seed/courses.json:
+[
+  {
+    "id": "crs_001",
+    "name": "Torrey Pines South",
+    "city": "La Jolla",
+    "state": "CA",
+    "bookingSiteUrl": "https://example.com/torrey",
+    "bookingProvider": "EZLinks",
+    "notes": "Opens 7 days prior at 7:00 AM",
+    "createdAt": "2025-01-01T00:00:00.000Z",
+    "updatedAt": "2025-01-01T00:00:00.000Z"
+  },
+  {
+    "id": "crs_002",
+    "name": "Bethpage Black",
+    "city": "Farmingdale",
+    "state": "NY",
+    "bookingSiteUrl": "https://example.com/bethpage",
+    "bookingProvider": "Lightspeed",
+    "notes": "Residents have priority windows",
+    "createdAt": "2025-01-01T00:00:00.000Z",
+    "updatedAt": "2025-01-01T00:00:00.000Z"
+  }
+]
+
+Create /seed/bookings.json with 2–3 sample bookings for demo.
+
+Nice-to-Haves (if time permits)
+Global search bar (courses/bookings).
+
+
+Dark mode toggle.
+
+
+Profile page (change email/password locally).
+
+
+Basic analytics hook (page views) behind a consent flag.
+
+
+
+Acceptance Criteria
+The app builds as a static site and runs on Replit static hosting.
+
+
+Auth screens work against mock local storage.
+
+
+Users can add/edit/delete credentials connected to supported courses.
+
+
+Courses page shows seeded courses; admin can add/edit/delete during the session.
+
+
+Bookings page shows seeded bookings.
+
+
+All forms are validated; errors are clear; keyboard navigation works.
+
+
+The code isolates a single API client so swapping to a real backend later requires changing only /lib/api.ts.
+
+
+
+Deliverables
+Complete TypeScript codebase in Replit.
+
+
+README with run/build/deploy steps.
+
+
+Seed data and mock API working out-of-the-box.
+
+
+Clean, minimal UI matching the flows above.
+
+
