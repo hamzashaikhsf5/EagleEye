@@ -202,6 +202,36 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
   
+  // Course details endpoint (protected)
+  app.get("/api/courses/:id/details", async (req, res) => {
+    try {
+      const userId = getUserIdFromRequest(req);
+      if (!userId) {
+        return res.status(401).json({ message: "Unauthorized" });
+      }
+      
+      const id = parseInt(req.params.id);
+      if (isNaN(id)) {
+        return res.status(400).json({ message: "Invalid course ID" });
+      }
+      
+      const course = await storage.getCourse(id);
+      if (!course) {
+        return res.status(404).json({ message: "Course not found" });
+      }
+      
+      // Return only the specific fields requested
+      res.json({
+        name: course.name,
+        booking_site_url: course.bookingSiteUrl,
+        notes: course.notes
+      });
+    } catch (error) {
+      console.error('Get course details error:', error);
+      res.status(500).json({ message: "Failed to fetch course details" });
+    }
+  });
+  
   // Credential routes (protected)
   app.get("/api/credentials", async (req, res) => {
     try {
@@ -392,6 +422,43 @@ export async function registerRoutes(app: Express): Promise<Server> {
     } catch (error) {
       console.error('Test credential error:', error);
       res.status(500).json({ message: "Failed to test credential" });
+    }
+  });
+  
+  // Full credentials endpoint (protected) - for automated booking
+  app.get("/api/credentials/:id/full", async (req, res) => {
+    try {
+      const userId = getUserIdFromRequest(req);
+      if (!userId) {
+        return res.status(401).json({ message: "Unauthorized" });
+      }
+      
+      const id = parseInt(req.params.id);
+      if (isNaN(id)) {
+        return res.status(400).json({ message: "Invalid credential ID" });
+      }
+      
+      // Verify ownership (users can only access their own credentials, admins can access any)
+      const credential = await storage.getCredential(id);
+      if (!credential) {
+        return res.status(404).json({ message: "Credential not found" });
+      }
+      
+      // Check if user owns this credential or is admin
+      const isAdmin = await isUserAdmin(userId);
+      if (credential.userId !== userId && !isAdmin) {
+        // Return 404 instead of 403 to prevent resource enumeration
+        return res.status(404).json({ message: "Credential not found" });
+      }
+      
+      // Return only username and password_encrypted for automated booking
+      res.json({
+        username: credential.username,
+        password_encrypted: credential.passwordEncrypted
+      });
+    } catch (error) {
+      console.error('Get full credential error:', error);
+      res.status(500).json({ message: "Failed to fetch credential details" });
     }
   });
   

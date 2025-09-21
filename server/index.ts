@@ -25,7 +25,7 @@ app.use((req, res, next) => {
       
       // Redact sensitive data from logs
       if (capturedJsonResponse) {
-        const sensitiveFields = ["token", "passwordEncrypted", "password"];
+        const sensitiveFields = ["token", "passwordEncrypted", "password_encrypted", "password"];
         const safeTruncate = (obj: any): any => {
           if (typeof obj !== "object" || obj === null) return obj;
           if (Array.isArray(obj)) return obj.map(safeTruncate);
