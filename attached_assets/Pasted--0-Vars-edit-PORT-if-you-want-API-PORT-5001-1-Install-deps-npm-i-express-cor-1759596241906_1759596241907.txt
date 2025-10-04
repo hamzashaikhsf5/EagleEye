@@ -1,0 +1,173 @@
+# === 0) Vars (edit PORT if you want) ===
+API_PORT=5001
+
+# === 1) Install deps ===
+npm i express cors pg zod
+npm i -D tsx typescript @types/node @types/express @types/cors
+
+# === 2) Init TypeScript (safe if already initialized) ===
+npx tsc --init --rootDir src --outDir dist --esModuleInterop --module ESNext --target ES2020 >/dev/null 2>&1 || true
+
+# === 3) Ensure src/ exists ===
+mkdir -p src
+
+# === 4) Create src/db.ts ===
+cat > src/db.ts << 'EOF'
+import { Pool } from "pg";
+
+export const db = new Pool({
+  connectionString: process.env.DATABASE_URL,
+  ssl: process.env.DATABASE_SSL === "false" ? false : { rejectUnauthorized: false },
+});
+
+export async function health() {
+  const { rows } = await db.query("select 1 as ok");
+  return rows[0]?.ok === 1;
+}
+EOF
+
+# === 5) Create src/api.ts with the 3 endpoints ===
+cat > src/api.ts << 'EOF'
+import express from "express";
+import cors from "cors";
+import { db, health } from "./db.js";
+
+const PORT = Number(process.env.PORT || process.env.API_PORT || 5001);
+const API_KEY = process.env.API_KEY || ""; // set in Replit Secrets to protect sensitive routes
+
+const app = express();
+app.use(cors());
+app.use(express.json());
+
+function requireApiKey(req: express.Request, res: express.Response, next: express.NextFunction) {
+  if (!API_KEY) return next(); // MVP: allow if not set
+  const key = req.headers["x-api-key"];
+  if (key !== API_KEY) return res.status(401).json({ ok: false, error: "Unauthorized" });
+  next();
+}
+
+// Health
+app.get("/health", async (_req, res) => {
+  try { res.json({ ok: await health() }); }
+  catch (e: any) { res.status(500).json({ ok: false, error: e.message }); }
+});
+
+// 1) GET /api/golf/courses
+app.get("/api/golf/courses", async (_req, res) => {
+  try {
+    const { rows } = await db.query(`
+      select id, name, timezone, site_url, booking_window_days, open_time_local
+      from courses
+      order by name
+    `);
+    res.json({ ok: true, courses: rows });
+  } catch (e: any) {
+    res.status(500).json({ ok: false, error: e.message });
+  }
+});
+
+// 2) GET /api/golf/courses/search/:name
+app.get("/api/golf/courses/search/:name", async (req, res) => {
+  try {
+    const q = (req.params.name || "").trim();
+    if (!q) return res.json({ ok: true, courses: [] });
+    const { rows } = await db.query(
+      `
+      select distinct c.id, c.name, c.timezone, c.site_url, c.booking_window_days, c.open_time_local
+      from courses c
+      left join course_aliases a on a.course_id = c.id
+      where lower(c.name) like lower('%' || $1 || '%')
+         or lower(c.id)   like lower('%' || $1 || '%')
+         or lower(a.alias) like lower('%' || $1 || '%')
+      order by c.name
+      `,
+      [q]
+    );
+    res.json({ ok: true, courses: rows });
+  } catch (e: any) {
+    res.status(500).json({ ok: false, error: e.message });
+  }
+});
+
+// 3) GET /api/golf/courses/:id/credentials
+app.get("/api/golf/courses/:id/credentials", requireApiKey, async (req, res) => {
+  try {
+    const courseId = (req.params.id || "").trim();
+    const userId = (req.query.userId as string | undefined)?.trim(); // optional
+
+    if (!courseId) return res.status(400).json({ ok: false, error: "Missing course id" });
+
+    const params: any[] = [courseId];
+    let where = "course_id = $1";
+    if (userId) { params.push(userId); where += " and user_id = $2"; }
+
+    const { rows } = await db.query(
+      `
+      select user_id, course_id, username, password_ciphertext, password_iv, password_tag
+      from user_course_credentials
+      where ${where}
+      limit 1
+      `,
+      params
+    );
+    if (!rows.length) return res.status(404).json({ ok: false, error: "Not found" });
+
+    const r = rows[0];
+    const masked =
+      r.username && r.username.length > 3
+        ? r.username[0] + "***" + r.username.slice(-1)
+        : r.username || "";
+
+    res.json({
+      ok: true,
+      credentials: {
+        userId: r.user_id,
+        courseId: r.course_id,
+        usernameMasked: masked,
+        passwordEncrypted: {
+          ciphertext: r.password_ciphertext,
+          iv: r.password_iv,
+          tag: r.password_tag,
+        },
+      },
+    });
+  } catch (e: any) {
+    res.status(500).json({ ok: false, error: e.message });
+  }
+});
+
+app.listen(PORT, () => {
+  console.log(\`✅ API running on :\${PORT}\`);
+});
+EOF
+
+# === 6) Update package.json scripts (Node one-liner; safe merge) ===
+node -e 'const fs=require("fs");const p=JSON.parse(fs.readFileSync("package.json","utf8"));
+p.scripts ||= {};
+p.scripts["dev:api"]="tsx src/api.ts";
+p.scripts["build"]="tsc -p .";
+p.scripts["start"]="node dist/api.js";
+fs.writeFileSync("package.json", JSON.stringify(p,null,2));
+console.log("✅ package.json scripts updated");'
+
+# === 7) Set .replit to run this API (backend-only in this repl) ===
+cat > .replit <<EOF
+modules = ["nodejs-20", "web", "postgresql-16"]
+run = "npm run dev:api"
+hidden = [".config", ".git", "node_modules", "dist"]
+
+[nix]
+channel = "stable-24_05"
+
+[env]
+PORT = "${API_PORT}"
+EOF
+
+# === 8) Remind about required Secrets ===
+echo "👉 In Replit Secrets, add:"
+echo "   DATABASE_URL = <your Postgres URL>"
+echo "   (optional) DATABASE_SSL = true"
+echo "   (recommended) API_KEY = <random string>"
+
+# === 9) Start the API ===
+npm run dev:api
