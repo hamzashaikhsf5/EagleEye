@@ -35,6 +35,20 @@ export async function registerRoutes(app: Express): Promise<Server> {
       return false;
     }
   }
+
+  // Helper middleware for API key authentication
+  function requireApiKey(req: any, res: any, next: any) {
+    const apiKey = process.env.API_KEY;
+    if (!apiKey) {
+      // MVP: allow if API_KEY not set
+      return next();
+    }
+    const key = req.headers["x-api-key"];
+    if (key !== apiKey) {
+      return res.status(401).json({ ok: false, error: "Unauthorized" });
+    }
+    next();
+  }
   
   // Auth routes
   app.post("/api/auth/signup", async (req, res) => {
@@ -475,6 +489,86 @@ export async function registerRoutes(app: Express): Promise<Server> {
     } catch (error) {
       console.error('Get bookings error:', error);
       res.status(500).json({ message: "Failed to fetch bookings" });
+    }
+  });
+
+  // Golf API routes (API key protected) - for automation
+  app.get("/api/golf/courses", requireApiKey, async (req, res) => {
+    try {
+      const courses = await storage.getCourses();
+      res.json({ 
+        ok: true, 
+        courses: courses.map(c => ({
+          id: c.id.toString(),
+          name: c.name,
+          city: c.city,
+          state: c.state,
+          booking_site_url: c.bookingSiteUrl,
+          booking_provider: c.bookingProvider,
+          notes: c.notes || null,
+          site_url: c.siteUrl || null,
+          timezone: c.timezone || null,
+          booking_window_days: c.bookingWindowDays || null,
+          open_time_local: c.openTimeLocal || null
+        }))
+      });
+    } catch (error) {
+      console.error('Golf API get courses error:', error);
+      res.status(500).json({ ok: false, error: "Failed to fetch courses" });
+    }
+  });
+
+  app.get("/api/golf/courses/search/:name", requireApiKey, async (req, res) => {
+    try {
+      const searchName = req.params.name.toLowerCase();
+      const courses = await storage.searchCoursesByName(searchName);
+      res.json({ 
+        ok: true, 
+        courses: courses.map(c => ({
+          id: c.id.toString(),
+          name: c.name,
+          city: c.city,
+          state: c.state,
+          booking_site_url: c.bookingSiteUrl,
+          booking_provider: c.bookingProvider,
+          notes: c.notes || null,
+          site_url: c.siteUrl || null,
+          timezone: c.timezone || null,
+          booking_window_days: c.bookingWindowDays || null,
+          open_time_local: c.openTimeLocal || null
+        }))
+      });
+    } catch (error) {
+      console.error('Golf API search courses error:', error);
+      res.status(500).json({ ok: false, error: "Failed to search courses" });
+    }
+  });
+
+  app.get("/api/golf/courses/:id/credentials", requireApiKey, async (req, res) => {
+    try {
+      const courseId = parseInt(req.params.id);
+      if (isNaN(courseId)) {
+        return res.status(400).json({ ok: false, error: "Invalid course ID" });
+      }
+      
+      const credentials = await storage.getCredentialsByCourse(courseId);
+      res.json({ 
+        ok: true, 
+        credentials: credentials.map(c => ({
+          id: c.id.toString(),
+          user_id: c.userId.toString(),
+          course_id: c.courseId.toString(),
+          username: c.username,
+          password_ciphertext: c.passwordCiphertext || null,
+          password_iv: c.passwordIv || null,
+          password_tag: c.passwordTag || null,
+          password_encrypted: c.passwordEncrypted || null,
+          notes: c.notes || null
+        }))
+      });
+    } catch (error) {
+      console.error('Golf API get course credentials error:', error);
+      res.status(500).json({ ok: false, error: "Failed to fetch credentials" });
     }
   });
 
