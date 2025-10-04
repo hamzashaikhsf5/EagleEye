@@ -19,7 +19,11 @@ export const courses = pgTable("courses", {
   city: varchar("city", { length: 100 }),
   state: varchar("state", { length: 50 }),
   bookingSiteUrl: text("booking_site_url"),
+  siteUrl: text("site_url"), // Alternative field name for API compatibility
   bookingProvider: varchar("booking_provider", { length: 100 }),
+  timezone: varchar("timezone", { length: 100 }), // e.g., "America/Los_Angeles"
+  bookingWindowDays: integer("booking_window_days"), // How many days in advance you can book
+  openTimeLocal: varchar("open_time_local", { length: 10 }), // e.g., "06:00"
   notes: text("notes"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
@@ -30,7 +34,11 @@ export const credentials = pgTable("credentials", {
   userId: integer("user_id").references(() => users.id).notNull(),
   courseId: integer("course_id").references(() => courses.id).notNull(),
   username: varchar("username", { length: 255 }).notNull(),
-  passwordEncrypted: varchar("password_encrypted", { length: 255 }),
+  passwordEncrypted: varchar("password_encrypted", { length: 255 }), // Legacy field (keep for backward compatibility)
+  // Proper AES-GCM encryption fields
+  passwordCiphertext: text("password_ciphertext"), // Encrypted password data
+  passwordIv: varchar("password_iv", { length: 255 }), // Initialization vector
+  passwordTag: varchar("password_tag", { length: 255 }), // Authentication tag
   lastVerifiedAt: timestamp("last_verified_at"),
   status: varchar("status", { length: 20 }).notNull().default("unknown"),
   notes: text("notes"),
@@ -51,6 +59,13 @@ export const bookings = pgTable("bookings", {
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
 
+export const courseAliases = pgTable("course_aliases", {
+  id: serial("id").primaryKey(),
+  courseId: integer("course_id").references(() => courses.id).notNull(),
+  alias: varchar("alias", { length: 255 }).notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
 // Relations
 export const usersRelations = relations(users, ({ many }) => ({
   credentials: many(credentials),
@@ -60,6 +75,7 @@ export const usersRelations = relations(users, ({ many }) => ({
 export const coursesRelations = relations(courses, ({ many }) => ({
   credentials: many(credentials),
   bookings: many(bookings),
+  aliases: many(courseAliases),
 }));
 
 export const credentialsRelations = relations(credentials, ({ one }) => ({
@@ -80,6 +96,13 @@ export const bookingsRelations = relations(bookings, ({ one }) => ({
   }),
   course: one(courses, {
     fields: [bookings.courseId],
+    references: [courses.id],
+  }),
+}));
+
+export const courseAliasesRelations = relations(courseAliases, ({ one }) => ({
+  course: one(courses, {
+    fields: [courseAliases.courseId],
     references: [courses.id],
   }),
 }));
@@ -117,16 +140,23 @@ export const insertBookingSchema = createInsertSchema(bookings).omit({
   updatedAt: true,
 });
 
+export const insertCourseAliasSchema = createInsertSchema(courseAliases).omit({
+  id: true,
+  createdAt: true,
+});
+
 // Inferred types
 export type User = typeof users.$inferSelect;
 export type Course = typeof courses.$inferSelect;
 export type Credential = typeof credentials.$inferSelect;
 export type Booking = typeof bookings.$inferSelect;
+export type CourseAlias = typeof courseAliases.$inferSelect;
 
 export type InsertUser = z.infer<typeof insertUserSchema>;
 export type InsertCourse = z.infer<typeof insertCourseSchema>;
 export type InsertCredential = z.infer<typeof insertCredentialSchema>;
 export type InsertBooking = z.infer<typeof insertBookingSchema>;
+export type InsertCourseAlias = z.infer<typeof insertCourseAliasSchema>;
 
 // Legacy Zod schemas for validation (keeping for frontend compatibility)
 export const authUserSchema = z.object({
