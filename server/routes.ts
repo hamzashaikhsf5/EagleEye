@@ -40,12 +40,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
   function requireApiKey(req: any, res: any, next: any) {
     const apiKey = process.env.API_KEY;
     if (!apiKey) {
-      // MVP: allow if API_KEY not set
-      return next();
+      console.error('API_KEY environment variable is not set');
+      return res.status(500).json({ ok: false, error: "Server configuration error" });
     }
     const key = req.headers["x-api-key"];
-    if (key !== apiKey) {
-      return res.status(401).json({ ok: false, error: "Unauthorized" });
+    if (!key || key !== apiKey) {
+      return res.status(401).json({ ok: false, error: "Unauthorized - valid API key required" });
     }
     next();
   }
