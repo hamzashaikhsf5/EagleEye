@@ -39,13 +39,14 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // Helper middleware for API key authentication
   function requireApiKey(req: any, res: any, next: any) {
     const apiKey = process.env.API_KEY;
-    if (!apiKey) {
-      console.error('API_KEY environment variable is not set');
-      return res.status(500).json({ ok: false, error: "Server configuration error" });
-    }
     const key = req.headers["x-api-key"];
-    if (!key || key !== apiKey) {
-      return res.status(401).json({ ok: false, error: "Unauthorized - valid API key required" });
+    
+    // Always reject if API key is missing or invalid
+    if (!apiKey || !key || key !== apiKey) {
+      if (!apiKey) {
+        console.error('API_KEY environment variable is not set - authentication unavailable');
+      }
+      return res.status(401).json({ ok: false, error: "Unauthorized" });
     }
     next();
   }
