@@ -1,0 +1,332 @@
+You are updating an existing Node.js + Express + Twilio tee-time booking app called EagleEye.
+
+Implement the EagleEye Admin Portal according to the following requirements. Make all changes directly in this Replit project so it runs end-to-end with minimal manual wiring.
+
+================================
+CONTEXT
+================================
+
+The existing app:
+- Is a unified Node.js/Express server (used in Replit).
+- Already integrates with Twilio for:
+  - Inbound SMS webhook: /twilio/sms
+  - Outbound SMS via Twilio REST client
+- May already expose basic routes like "/", and some minimal test logic.
+
+We are now adding a secure, owner-only Admin Portal with:
+1) Admin authentication and protected routes
+2) Messages management (view + send via Twilio)
+3) Booking queue viewer
+4) KPI dashboard
+5) Golf course management (list + add; future edit/delete)
+
+Everything must live inside this single deployment.
+
+================================
+TECH + DEPENDENCIES
+================================
+
+Use:
+- Node.js + Express
+- express-session for admin auth session
+- twilio for SMS
+- (MVP) in-memory arrays/structures for:
+  - messages
+  - bookings
+  - queue
+  - courses
+
+Then structure it so we can later swap these for Postgres/Redis without changing the admin UI.
+
+If any of these packages are missing, add them to package.json and install:
+
+- express
+- twilio
+- express-session
+- bcrypt (optional: for password hashing, but plain compare is acceptable for MVP in this private environment)
+- body-parser if needed (though express.urlencoded is fine)
+
+================================
+ENVIRONMENT VARIABLES
+================================
+
+Do NOT hardcode secrets.
+
+Read the following from process.env and assume they are set in Replit Secrets:
+
+- TWILIO_ACCOUNT_SID
+- TWILIO_AUTH_TOKEN
+- TWILIO_PHONE_NUMBER
+- ADMIN_EMAIL = "hamza@sf25.net"
+- ADMIN_PASSWORD = "Welcome2Mend!"
+
+If any are missing at runtime, log a clear warning.
+
+================================
+GLOBAL SETUP (index.js)
+================================
+
+1. Initialize Express app (if not already).
+2. Add middleware:
+   - express.urlencoded({ extended: true }) for form + Twilio webhooks
+   - express.json() for future JSON APIs
+   - express-session for admin authentication:
+     - Use a static secret string for now (e.g. "eagleeye-admin-secret") but keep it configurable.
+     - resave: false, saveUninitialized: false
+3. Initialize the Twilio REST client with env credentials.
+4. Create in-memory stores for MVP:
+
+   - messages = []  
+     Each message: {
+       id,
+       user_phone,
+       direction, // 'inbound' | 'outbound'
+       body,
+       timestamp,
+       twilio_sid
+     }
+
+   - bookings = []  
+     Each booking: {
+       id,
+       user_phone,
+       course_id,
+       course_name,
+       requested_date,
+       players,
+       status, // 'queued' | 'success' | 'failed'
+       created_at
+     }
+
+   - queue = []  
+     For pending jobs (simple representation for now).
+
+   - courses = []  
+     Each course: {
+       id,
+       name,
+       country,
+       state_region,
+       city,
+       address,
+       postal_code,
+       booking_url,
+       booking_provider,
+       booking_rule_raw,
+       booking_rule_config: null,
+       created_at,
+       updated_at
+     }
+
+Later these arrays will be replaced by database queries.
+
+================================
+ADMIN AUTHENTICATION
+================================
+
+Add:
+
+- Middleware: requireAdmin(req, res, next)
+  - If req.session && req.session.authenticated is true → next()
+  - Else → redirect to /admin/login
+
+Routes:
+
+1) GET /admin/login
+   - Render a simple HTML login form:
+     - fields: email, password
+     - method="POST"
+     - action="/admin/login"
+
+2) POST /admin/login
+   - Read email, password from req.body.
+   - Compare to ADMIN_EMAIL and ADMIN_PASSWORD from env.
+   - If match:
+     - Set req.session.authenticated = true
+     - Redirect to /admin
+   - Else:
+     - Return 401 or re-render with "Unauthorized".
+
+3) GET /admin/logout (optional)
+   - Destroy session and redirect to /admin/login.
+
+All routes under /admin, /api/admin must use requireAdmin.
+
+================================
+ADMIN DASHBOARD (HUB)
+================================
+
+Route: GET /admin (protected)
+
+Return a simple HTML page with navigation links:
+
+- /admin/messages  (Messages Management)
+- /admin/queue     (Booking Queue Viewer)
+- /admin/kpi       (KPI Dashboard)
+- /admin/courses   (Golf Course Management)
+
+Clean layout, simple HTML is fine for MVP.
+
+================================
+MESSAGES MANAGEMENT
+================================
+
+1) Store messages:
+
+- Update /twilio/sms webhook:
+  - Log inbound messages into messages[]:
+    {
+      id,
+      user_phone: req.body.From,
+      direction: 'inbound',
+      body: req.body.Body,
+      timestamp: new Date(),
+      twilio_sid: req.body.MessageSid
+    }
+
+  - When the app sends outbound messages via Twilio (from anywhere), also push:
+    {
+      id,
+      user_phone: <to number>,
+      direction: 'outbound',
+      body,
+      timestamp: new Date(),
+      twilio_sid: message.sid
+    }
+
+2) GET /admin/messages (protected)
+
+- Show:
+  - A list of conversations grouped by user_phone.
+  - For each user:
+    - Show message history in chronological order.
+- Also include:
+  - A simple form to send a message:
+    - Inputs: user_phone, body
+    - POST to /api/admin/send
+
+3) POST /api/admin/send (protected)
+
+- Body: { user_phone, body }
+- Use Twilio client to send SMS:
+  - from: process.env.TWILIO_PHONE_NUMBER
+  - to: user_phone
+  - body: body
+- On success:
+  - Log to messages[] as outbound.
+- Respond back to /admin/messages (redirect) or JSON.
+
+================================
+BOOKING QUEUE VIEWER (MVP)
+================================
+
+For now, simulate using the in-memory "queue" and "bookings" arrays.
+
+Route: GET /admin/queue (protected)
+
+- Render table with each queue item:
+  - course_name
+  - user_phone
+  - requested_date
+  - players
+  - status (e.g., 'queued', 'running')
+  - scheduled_time if available
+
+If queue is empty, say "No pending bookings."
+
+Hook: any part of the app that enqueues bookings should push structured data into "queue" so it appears here. If that doesn't exist yet, stub a few entries so the UI works.
+
+================================
+KPI DASHBOARD (MVP)
+================================
+
+Route: GET /admin/kpi (protected)
+
+Using the bookings[] array, compute:
+
+- Weekly bookings:
+  - Count bookings with status === 'success' and created_at within last 7 days.
+- Monthly bookings:
+  - status === 'success' in current calendar month.
+- All-time bookings:
+  - status === 'success' overall.
+- Success rate:
+  - (successful bookings / total bookings attempts) * 100
+
+Return HTML showing these numbers clearly. Use simple inline styling or basic table.
+
+================================
+GOLF COURSE MANAGEMENT
+================================
+
+Route: GET /admin/courses (protected)
+
+- Show table of all courses in "courses" array:
+  - #, name, location (city/state/country), booking_url, booking_provider, booking_rule_raw
+
+- Below it, show "Add New Course" form with fields:
+  - name (required)
+  - country (required)
+  - state_region (optional)
+  - city (optional)
+  - address (required)
+  - postal_code (required)
+  - booking_url (required, normalize to start with http/https)
+  - booking_provider (required)
+  - booking_rule_raw (required, e.g., "7 days before at 7AM")
+
+Route: POST /admin/courses (protected)
+
+- Validate required fields.
+- Normalize booking_url to ensure it has http/https.
+- Create new course object:
+  {
+    id: incremental or Date.now(),
+    name,
+    country,
+    state_region,
+    city,
+    address,
+    postal_code,
+    booking_url,
+    booking_provider,
+    booking_rule_raw,
+    booking_rule_config: null, // reserved for future
+    created_at: new Date(),
+    updated_at: new Date()
+  }
+- Push into courses[].
+- Redirect back to /admin/courses so the admin sees it in the list.
+
+================================
+ACCESS CONTROL & SECURITY
+================================
+
+- All /admin/* and /api/admin/* routes must be wrapped with requireAdmin.
+- Never expose messages, queue, KPIs, or courses via public routes.
+- Use environment variables for ADMIN_EMAIL and ADMIN_PASSWORD; do not hardcode the values in source (they may be documented, but implementation should read from env).
+- Log admin actions (adding course, sending SMS) to the server console for now.
+
+================================
+FINAL CHECKS
+================================
+
+When you are done:
+
+1. Running the Replit project should:
+   - Start the Express server without errors.
+   - Allow access to "/" or health page.
+   - Expose /twilio/sms for Twilio webhooks (unchanged, but now logs messages to messages[]).
+
+2. Visiting /admin/login:
+   - Accepts ADMIN_EMAIL + ADMIN_PASSWORD from env.
+   - On success, redirects to /admin.
+
+3. From /admin:
+   - Can navigate to:
+     - /admin/messages → see placeholder or real logs and send form.
+     - /admin/queue → see queue table (stubbed or real).
+     - /admin/kpi → see computed metrics.
+     - /admin/courses → see list + Add Course form, and successfully add courses.
+
+Implement all of this now in this project in a clean, modular, working way.
