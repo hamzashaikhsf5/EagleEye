@@ -1,4 +1,4 @@
-import { users, courses, credentials, bookings, courseAliases, type User, type Course, type Credential, type Booking, type InsertUser, type InsertCourse, type InsertCredential, type InsertBooking } from "@shared/schema";
+import { users, courses, credentials, bookings, courseAliases, messages, type User, type Course, type Credential, type Booking, type Message, type InsertUser, type InsertCourse, type InsertCredential, type InsertBooking, type InsertMessage } from "@shared/schema";
 import { db } from "./db";
 import { eq, desc, or, like, sql } from "drizzle-orm";
 
@@ -28,8 +28,16 @@ export interface IStorage {
   
   // Booking operations
   getBookings(userId: number): Promise<Booking[]>;
+  getAllBookings(): Promise<Array<Booking & { user: User; course: Course }>>;
   getBooking(id: number): Promise<Booking | undefined>;
   createBooking(booking: InsertBooking): Promise<Booking>;
+  getBookingStats(): Promise<{ weekly: number; monthly: number; allTime: number; successRate: number }>;
+  
+  // Message operations
+  getMessages(): Promise<Message[]>;
+  getMessagesByPhone(userPhone: string): Promise<Message[]>;
+  createMessage(message: InsertMessage): Promise<Message>;
+  getConversations(): Promise<Array<{ userPhone: string; lastMessage: Message; messageCount: number }>>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -160,6 +168,74 @@ export class DatabaseStorage implements IStorage {
       .values(booking)
       .returning();
     return newBooking;
+  }
+
+  async getAllBookings(): Promise<Array<Booking & { user: User; course: Course }>> {
+    const allBookings = await db.select().from(bookings).orderBy(desc(bookings.createdAt));
+    const result = await Promise.all(
+      allBookings.map(async (booking) => {
+        const [user] = await db.select().from(users).where(eq(users.id, booking.userId));
+        const [course] = await db.select().from(courses).where(eq(courses.id, booking.courseId));
+        return { ...booking, user, course };
+      })
+    );
+    return result;
+  }
+
+  async getBookingStats(): Promise<{ weekly: number; monthly: number; allTime: number; successRate: number }> {
+    const now = new Date();
+    const weekAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+    const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
+
+    const allBookings = await db.select().from(bookings);
+    
+    const successfulBookings = allBookings.filter(b => b.status === 'success' || b.status === 'confirmed');
+    const weekly = successfulBookings.filter(b => b.createdAt && b.createdAt >= weekAgo).length;
+    const monthly = successfulBookings.filter(b => b.createdAt && b.createdAt >= monthStart).length;
+    const allTime = successfulBookings.length;
+    const successRate = allBookings.length > 0 ? (successfulBookings.length / allBookings.length) * 100 : 0;
+
+    return { weekly, monthly, allTime, successRate };
+  }
+
+  // Message operations
+  async getMessages(): Promise<Message[]> {
+    return await db.select().from(messages).orderBy(desc(messages.createdAt));
+  }
+
+  async getMessagesByPhone(userPhone: string): Promise<Message[]> {
+    return await db.select().from(messages)
+      .where(eq(messages.userPhone, userPhone))
+      .orderBy(messages.createdAt);
+  }
+
+  async createMessage(message: InsertMessage): Promise<Message> {
+    const [newMessage] = await db
+      .insert(messages)
+      .values(message)
+      .returning();
+    return newMessage;
+  }
+
+  async getConversations(): Promise<Array<{ userPhone: string; lastMessage: Message; messageCount: number }>> {
+    const allMessages = await db.select().from(messages).orderBy(desc(messages.createdAt));
+    
+    const phoneMap = new Map<string, { lastMessage: Message; messageCount: number }>();
+    
+    for (const message of allMessages) {
+      if (!phoneMap.has(message.userPhone)) {
+        phoneMap.set(message.userPhone, { lastMessage: message, messageCount: 1 });
+      } else {
+        const existing = phoneMap.get(message.userPhone)!;
+        existing.messageCount++;
+      }
+    }
+
+    return Array.from(phoneMap.entries()).map(([userPhone, data]) => ({
+      userPhone,
+      lastMessage: data.lastMessage,
+      messageCount: data.messageCount,
+    }));
   }
 }
 

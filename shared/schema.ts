@@ -66,6 +66,15 @@ export const courseAliases = pgTable("course_aliases", {
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
+export const messages = pgTable("messages", {
+  id: serial("id").primaryKey(),
+  userPhone: varchar("user_phone", { length: 20 }).notNull(),
+  direction: varchar("direction", { length: 10 }).notNull(), // 'inbound' | 'outbound'
+  body: text("body").notNull(),
+  twilioSid: varchar("twilio_sid", { length: 100 }),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
 // Relations
 export const usersRelations = relations(users, ({ many }) => ({
   credentials: many(credentials),
@@ -145,18 +154,25 @@ export const insertCourseAliasSchema = createInsertSchema(courseAliases).omit({
   createdAt: true,
 });
 
+export const insertMessageSchema = createInsertSchema(messages).omit({
+  id: true,
+  createdAt: true,
+});
+
 // Inferred types
 export type User = typeof users.$inferSelect;
 export type Course = typeof courses.$inferSelect;
 export type Credential = typeof credentials.$inferSelect;
 export type Booking = typeof bookings.$inferSelect;
 export type CourseAlias = typeof courseAliases.$inferSelect;
+export type Message = typeof messages.$inferSelect;
 
 export type InsertUser = z.infer<typeof insertUserSchema>;
 export type InsertCourse = z.infer<typeof insertCourseSchema>;
 export type InsertCredential = z.infer<typeof insertCredentialSchema>;
 export type InsertBooking = z.infer<typeof insertBookingSchema>;
 export type InsertCourseAlias = z.infer<typeof insertCourseAliasSchema>;
+export type InsertMessage = z.infer<typeof insertMessageSchema>;
 
 // Legacy Zod schemas for validation (keeping for frontend compatibility)
 export const authUserSchema = z.object({

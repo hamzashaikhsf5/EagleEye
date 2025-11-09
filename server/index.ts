@@ -1,11 +1,32 @@
 import express, { type Request, Response, NextFunction } from "express";
+import session from "express-session";
+import MemoryStore from "memorystore";
 import { registerRoutes } from "./routes";
+import { registerAdminRoutes } from "./admin";
 import { setupVite, serveStatic, log } from "./vite";
 import { seedDatabase } from "./seed";
 
 const app = express();
 app.use(express.json());
-app.use(express.urlencoded({ extended: false }));
+app.use(express.urlencoded({ extended: true }));
+
+const MemoryStoreSession = MemoryStore(session);
+
+app.use(
+  session({
+    secret: process.env.SESSION_SECRET || "eagleeye-admin-secret",
+    resave: false,
+    saveUninitialized: false,
+    store: new MemoryStoreSession({
+      checkPeriod: 86400000,
+    }),
+    cookie: {
+      maxAge: 24 * 60 * 60 * 1000,
+      httpOnly: true,
+      secure: process.env.NODE_ENV === "production",
+    },
+  })
+);
 
 app.use((req, res, next) => {
   const start = Date.now();
@@ -55,6 +76,9 @@ app.use((req, res, next) => {
 });
 
 (async () => {
+  // Register admin routes first (before API routes)
+  registerAdminRoutes(app);
+  
   const server = await registerRoutes(app);
 
   // Seed the database with default data
