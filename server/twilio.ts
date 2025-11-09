@@ -1,8 +1,18 @@
 import twilio from 'twilio';
 
-let connectionSettings: any;
+let cachedCredentials: {
+  accountSid: string;
+  apiKey: string;
+  apiKeySecret: string;
+  phoneNumber: string;
+} | null = null;
 
 async function getCredentials() {
+  // Return cached credentials if available
+  if (cachedCredentials) {
+    return cachedCredentials;
+  }
+
   const hostname = process.env.REPLIT_CONNECTORS_HOSTNAME
   const xReplitToken = process.env.REPL_IDENTITY 
     ? 'repl ' + process.env.REPL_IDENTITY 
@@ -14,7 +24,7 @@ async function getCredentials() {
     throw new Error('X_REPLIT_TOKEN not found for repl/depl');
   }
 
-  connectionSettings = await fetch(
+  const connectionSettings = await fetch(
     'https://' + hostname + '/api/v2/connection?include_secrets=true&connector_names=twilio',
     {
       headers: {
@@ -24,15 +34,29 @@ async function getCredentials() {
     }
   ).then(res => res.json()).then(data => data.items?.[0]);
 
-  if (!connectionSettings || (!connectionSettings.settings.account_sid || !connectionSettings.settings.api_key || !connectionSettings.settings.api_key_secret)) {
+  if (!connectionSettings || !connectionSettings.settings) {
     throw new Error('Twilio not connected');
   }
-  return {
-    accountSid: connectionSettings.settings.account_sid,
-    apiKey: connectionSettings.settings.api_key,
-    apiKeySecret: connectionSettings.settings.api_key_secret,
-    phoneNumber: connectionSettings.settings.phone_number
+
+  const { account_sid, api_key, api_key_secret, phone_number } = connectionSettings.settings;
+
+  if (!account_sid || !api_key || !api_key_secret) {
+    throw new Error('Twilio credentials incomplete');
+  }
+
+  if (!phone_number) {
+    throw new Error('Twilio phone number not configured');
+  }
+
+  // Cache credentials for subsequent calls
+  cachedCredentials = {
+    accountSid: account_sid,
+    apiKey: api_key,
+    apiKeySecret: api_key_secret,
+    phoneNumber: phone_number
   };
+
+  return cachedCredentials;
 }
 
 export async function getTwilioClient() {
