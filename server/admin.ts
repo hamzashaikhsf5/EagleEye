@@ -144,6 +144,15 @@ export function registerAdminRoutes(app: Express) {
     const adminReq = req as AdminRequest;
     const { email, password } = req.body;
     
+    // Validate input types
+    if (typeof email !== 'string' || typeof password !== 'string') {
+      return res.redirect('/admin/login?error=Invalid%20credentials');
+    }
+    
+    // Normalize inputs
+    const normalizedEmail = email.trim();
+    const normalizedPassword = password.trim();
+    
     const adminEmail = process.env.ADMIN_EMAIL;
     const adminPassword = process.env.ADMIN_PASSWORD;
 
@@ -152,14 +161,16 @@ export function registerAdminRoutes(app: Express) {
       return res.redirect('/admin/login?error=Configuration%20error');
     }
 
-    if (email === adminEmail && password === adminPassword) {
+    // Case-insensitive email comparison
+    if (normalizedEmail.toLowerCase() === adminEmail.trim().toLowerCase() && 
+        normalizedPassword === adminPassword.trim()) {
       adminReq.session.authenticated = true;
-      adminReq.session.adminEmail = email;
-      console.log(`Admin login successful: ${email}`);
+      adminReq.session.adminEmail = normalizedEmail;
+      console.log(`Admin login successful: ${normalizedEmail}`);
       return res.redirect('/admin');
     }
 
-    console.log(`Admin login failed for: ${email}`);
+    console.log(`Admin login failed for: ${normalizedEmail}`);
     res.redirect('/admin/login?error=Invalid%20credentials');
   });
 
