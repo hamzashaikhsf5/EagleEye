@@ -180,8 +180,19 @@ export function parseTime(body: string): string | null {
     const match = body.match(pattern);
     if (match) {
       let hour = parseInt(match[1], 10);
-      const minute = match[2] ? parseInt(match[2], 10) : 0;
-      const meridiem = match[3] ? match[3].toLowerCase() : match[2];
+      let minute = 0;
+      let meridiem: string | null = null;
+      
+      // First pattern: "9:00 am", "09:00", "14:30"
+      if (pattern === timePatterns[0]) {
+        minute = parseInt(match[2], 10);
+        meridiem = match[3] ? match[3].toLowerCase() : null;
+      } 
+      // Second pattern: "9am", "9 pm"
+      else if (pattern === timePatterns[1]) {
+        minute = 0;
+        meridiem = match[2].toLowerCase();
+      }
       
       // Convert to 24-hour format if needed
       if (meridiem === 'pm' && hour < 12) {
