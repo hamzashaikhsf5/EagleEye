@@ -5,6 +5,7 @@ import { insertUserSchema, insertCourseSchema, insertCredentialSchema, insertBoo
 import bcrypt from "bcrypt";
 import jwt from "jsonwebtoken";
 import twilio from "twilio";
+import { getTwilioAuthToken } from "./twilio";
 
 export async function registerRoutes(app: Express): Promise<Server> {
   
@@ -608,9 +609,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.post("/twilio/sms", async (req, res) => {
     try {
       // Validate Twilio signature to prevent spoofed requests
-      const twilioAuthToken = process.env.TWILIO_AUTH_TOKEN;
+      const twilioAuthToken = await getTwilioAuthToken();
       if (!twilioAuthToken) {
-        console.error('TWILIO_AUTH_TOKEN not configured - webhook disabled for security');
+        console.error('Twilio auth token not available - webhook disabled for security');
         return res.status(500).send('Webhook not configured');
       }
 

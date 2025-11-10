@@ -90,6 +90,27 @@ app.use((req, res, next) => {
   // Seed the database with default data
   await seedDatabase();
 
+  // Verify Twilio configuration at startup (fail-fast if auth token missing)
+  try {
+    const { getTwilioAuthToken } = await import('./twilio');
+    const authToken = await getTwilioAuthToken();
+    if (!authToken) {
+      throw new Error('TWILIO_AUTH_TOKEN environment variable is required for webhook signature validation');
+    }
+    console.log('Twilio webhook validation configured successfully');
+  } catch (error) {
+    console.error('FATAL: Twilio configuration incomplete - webhook signature validation will fail');
+    console.error('Error:', error instanceof Error ? error.message : String(error));
+    console.error('');
+    console.error('The Twilio connector uses API key authentication for sending SMS,');
+    console.error('but webhook signature validation requires the primary Auth Token.');
+    console.error('');
+    console.error('Please add TWILIO_AUTH_TOKEN to your secrets:');
+    console.error('1. Find your Auth Token in Twilio Console > Account > API Keys & Tokens');
+    console.error('2. Add it as a secret: TWILIO_AUTH_TOKEN=your_auth_token_here');
+    process.exit(1);
+  }
+
   app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {
     const status = err.status || err.statusCode || 500;
     const message = err.message || "Internal Server Error";

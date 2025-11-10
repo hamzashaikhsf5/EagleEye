@@ -5,6 +5,7 @@ let cachedCredentials: {
   apiKey: string;
   apiKeySecret: string;
   phoneNumber: string;
+  authToken: string | null;
 } | null = null;
 
 async function getCredentials() {
@@ -41,19 +42,24 @@ async function getCredentials() {
   const { account_sid, api_key, api_key_secret, phone_number } = connectionSettings.settings;
 
   if (!account_sid || !api_key || !api_key_secret) {
-    throw new Error('Twilio credentials incomplete');
+    throw new Error('Twilio credentials incomplete: missing account_sid, api_key, or api_key_secret');
   }
 
   if (!phone_number) {
     throw new Error('Twilio phone number not configured');
   }
 
+  // Auth token from environment variable (required for webhook signature validation)
+  // The Twilio connector uses API key auth but webhooks require the primary auth token
+  const authToken = process.env.TWILIO_AUTH_TOKEN || null;
+
   // Cache credentials for subsequent calls
   cachedCredentials = {
     accountSid: account_sid,
     apiKey: api_key,
     apiKeySecret: api_key_secret,
-    phoneNumber: phone_number
+    phoneNumber: phone_number,
+    authToken: authToken
   };
 
   return cachedCredentials;
@@ -69,4 +75,9 @@ export async function getTwilioClient() {
 export async function getTwilioFromPhoneNumber() {
   const { phoneNumber } = await getCredentials();
   return phoneNumber;
+}
+
+export async function getTwilioAuthToken() {
+  const credentials = await getCredentials();
+  return credentials.authToken;
 }
