@@ -1,0 +1,487 @@
+1. PRD — Inbound SMS Tee Time Booking
+Feature Name
+
+Inbound SMS Tee Time Booking: User Verification, Parsing, and Queueing
+
+Problem Statement
+
+Users want to text a natural-language request like:
+
+“book me a tee time for 2 players at lakepark GC for 9am on november 15, 2025”
+
+The system must:
+
+Verify the text came from a valid Eagle Eye user.
+
+Parse the message for booking details.
+
+If all required fields are present → confirm their request is in the booking queue.
+
+If anything is missing/ambiguous → ask a follow-up question via SMS to collect missing info.
+
+Required fields:
+
+Course Name
+
+Date
+
+Time
+
+Number of Players
+
+No tee time booking attempt (even to the queue) should happen without all four.
+
+Goals & Success Criteria
+
+Goals
+
+Ensure only known users can initiate SMS tee time requests.
+
+Robustly interpret natural-language SMS into structured booking intents.
+
+Drive users to a “booking intent complete” state with minimal back-and-forth.
+
+Success Criteria
+
+≥95% of messages from registered users are successfully classified as:
+
+Complete booking request → queued, or
+
+Incomplete → follow-up question sent.
+
+0% of bookings attempted for unverified phone numbers.
+
+Clear, deterministic state per conversation until:
+
+All fields captured → “READY_FOR_BOOKING_QUEUE”
+
+Or timeout / too many failed attempts → “FAILED_INCOMPLETE_INFO”
+
+User Stories
+
+Verified user, complete info
+
+As a registered user, when I text “Book 2 at LakePark GC at 9am on Nov 15”,
+the system should:
+
+Verify my number.
+
+Parse all required fields.
+
+Respond: “Got it, I’ll work on 2 players at LakePark GC at 9:00 AM on Nov 15, 2025. You’ll get an update once it’s booked.”
+
+Verified user, missing info
+
+If I text “Book a tee time at LakePark GC tomorrow morning”,
+the system should:
+
+Verify my number.
+
+Parse what it can (course, date=tomorrow).
+
+Ask: “For how many players and what exact time?”
+
+Unverified user
+
+If I text from a number not tied to an Eagle Eye account:
+
+Respond: “We couldn’t match this number to an Eagle Eye account. Please sign up or update your profile with this number.”
+
+Ambiguous / conflicting info
+
+If I text “Book LakePark next Saturday at 9 for 3 or 4 players”
+
+Ask: “Should I book for 3 or 4 players?”
+
+High-Level Flow
+
+A. Receive SMS
+
+Twilio → webhook → /sms/inbound (example route).
+
+Extract:
+
+fromPhoneNumber
+
+body (raw message)
+
+B. Verify User
+
+Lookup user by phone_number.
+
+If no match:
+
+SMS: “We couldn’t find an account for this number…” (no further processing)
+
+END.
+
+C. Load or Create Conversation Context
+
+We need to track state between messages.
+
+Find latest open SMS booking intent for this user (status not terminal).
+
+If exists → interpret this new message as:
+
+Answers to previous missing fields, or
+
+A new request (detect via presence of all fields; if clearly new, close previous as abandoned and start new).
+
+If none → create new booking intent.
+
+D. Parse Message for Booking Fields
+
+For each inbound message (either initial or follow-up):
+
+We attempt to extract:
+
+Course Name
+
+Free-text match vs known course list (if available) or accept raw string.
+
+Support variants: “LakePark”, “LakePark GC”, “Lake Park Golf Club”.
+
+Date
+
+Natural language support:
+
+Explicit: “November 15, 2025”
+
+Short: “11/15/25”
+
+Relative: “tomorrow”, “this Saturday”, “next Friday”
+
+Normalize into ISO date.
+
+Validate it’s not in the past (vs system date).
+
+Time
+
+Support:
+
+“9am”, “09:00”, “9:00 am”, “9 in the morning”
+
+Normalize to 24h or consistent time format.
+
+Number of Players
+
+Recognize digits and words: “2”, “two”, “for 4 players”.
+
+Must be positive integer within allowed range (e.g., 1–4).
+
+E. Check Completion
+
+After parsing (including previously stored values from conversation):
+
+If all 4 fields present & valid:
+
+Set booking intent status: READY_FOR_BOOKING_QUEUE
+
+Persist structured payload.
+
+SMS confirmation to user:
+
+“You’re in the queue: [players] at [course] at [time] on [date].”
+
+If missing fields:
+
+Determine the single next best question (or combined if obvious).
+
+Update booking intent with known fields.
+
+SMS to user asking only what’s missing.
+
+Examples:
+
+Missing players: “How many players?”
+
+Missing time: “What time would you like to play?”
+
+Missing multiple: “I’ve got LakePark GC for Nov 15. What time and how many players?”
+
+F. Failure / Timeout
+
+If repeated invalid answers (e.g., 3 attempts) or conversation idle > N hours:
+
+Mark intent FAILED_INCOMPLETE_INFO.
+
+Optional SMS: “I wasn’t able to get all the details; please text again with course, date, time, and players.”
+
+Functional Requirements
+
+User Verification
+
+System MUST:
+
+Match fromPhoneNumber to a user record.
+
+Reject/stop flow when no match.
+
+Parsing
+
+Must handle:
+
+One-shot complete messages.
+
+Multi-turn follow-ups.
+
+Relative dates (in user’s timezone).
+
+Deterministic core logic (no external ML dependency required for v1, but extendable).
+
+State Management
+
+Persist booking intents with:
+
+id
+
+user_id
+
+course_name
+
+date
+
+time
+
+players
+
+status (e.g., PENDING_INFO, READY_FOR_BOOKING_QUEUE, FAILED_INCOMPLETE_INFO)
+
+created_at, updated_at
+
+Persist SMS messages for audit/troubleshooting.
+
+Queue Integration
+
+When READY_FOR_BOOKING_QUEUE:
+
+Create a booking job/record for the existing booking workflow (no direct tee time confirmation yet—just into queue).
+
+Ensure idempotency (don’t enqueue duplicates on Twilio retries).
+
+Messaging
+
+All SMS replies are:
+
+Short, clear.
+
+Echo parsed details when complete to avoid misunderstanding.
+
+Examples:
+
+Complete:
+
+“Got it ✅ I’ll work on 2 players at LakePark GC at 9:00 AM on Nov 15, 2025.”
+
+Unverified:
+
+“We couldn’t match this number to an Eagle Eye account. Please sign up or update your profile with this number.”
+
+Technical Requirements
+
+Endpoint
+
+POST /sms/inbound (or similar)
+
+Validates Twilio signature (if enabled).
+
+Idempotent handling based on Twilio MessageSid.
+
+Database
+
+users table already contains or must contain phone_number.
+
+New table: booking_intents (or similar).
+
+New table: sms_messages (optional but recommended).
+
+Time & Locale
+
+Use system/user timezone (America/Chicago given).
+
+Carefully resolve “tomorrow”, “next Saturday”, etc. based on current date.
+
+Error Handling
+
+On exceptions: log error; send generic SMS:
+
+“Sorry, something went wrong. Please resend your request with course, date, time, and number of players.”
+
+Edge Cases
+
+Ambiguous course name or multiple matches:
+
+Ask: “Did you mean LakePark GC or LakePark Links?”
+
+Past date or time:
+
+Ask user to confirm or pick a valid future slot.
+
+Multiple tee time requests in one SMS:
+
+For v1: handle the first one only; ignore extras or respond with limitation message.
+
+Overly vague:
+
+“Book me something Saturday”
+
+Response: ask all missing fields explicitly.
+
+Acceptance Criteria (Concrete)
+
+A ticket is “done” when:
+
+Sending:
+
+“Book 2 at LakePark GC at 9am on Nov 15 2025”
+from a registered number:
+
+Creates a booking_intent with all four fields.
+
+Status = READY_FOR_BOOKING_QUEUE.
+
+Reply confirms all details.
+
+Sending:
+
+“Book a tee time at LakePark GC tomorrow morning”
+from a registered number:
+
+Stores course + date.
+
+Status = PENDING_INFO.
+
+Reply asks for time + players.
+
+Sending same as above, then replying:
+
+“9am for 2”
+
+Fills missing fields.
+
+Marks READY_FOR_BOOKING_QUEUE.
+
+Reply confirms.
+
+Sending any booking text from an unregistered number:
+
+No booking_intent created.
+
+Reply indicates number not found.
+
+2. Replit Prompt — Implementation Instructions
+
+You can drop this directly into Replit’s “Generate” / AI context.
+
+You are an assistant implementing the "Inbound SMS Tee Time Booking" feature for the TeeTime Agent / Eagle Eye backend.
+
+Tech context:
+- Node.js + TypeScript
+- Express server
+- Existing `registerRoutes(app: Express)` pattern
+- Twilio already integrated for outbound; we now handle inbound.
+- We have access to:
+  - `storage` abstraction for DB
+  - `users` table with `phone_number`
+  - `booking`-related tables (or create `booking_intents` if missing)
+  - `SESSION_SECRET` for JWT (not needed for Twilio auth)
+- All code should be production-ready, typed, and organized.
+
+Implement the following:
+
+1. Create an Express route:
+   - `POST /sms/inbound`
+   - Expects Twilio webhook payload, minimally:
+     - `From` (phone number)
+     - `Body` (SMS text)
+     - `MessageSid` (for idempotency)
+   - (Optional) Verify Twilio signature if config available.
+
+2. User Verification:
+   - Normalize `From` into the same format stored in DB.
+   - Query `users` by `phone_number`.
+   - If no user found:
+     - Respond with TwiML:
+       - “We couldn’t match this number to an Eagle Eye account. Please sign up or update your profile with this number.”
+     - Do not create a booking intent.
+     - Return 200.
+
+3. Persistence:
+   - Create table/model `booking_intents` with columns:
+     - `id` (pk)
+     - `user_id` (fk)
+     - `course_name` (nullable string)
+     - `date` (nullable date)
+     - `time` (nullable time or string)
+     - `players` (nullable int)
+     - `status` (enum: 'PENDING_INFO', 'READY_FOR_BOOKING_QUEUE', 'FAILED_INCOMPLETE_INFO')
+     - `created_at`, `updated_at`
+   - (Optional) `source` = 'sms'
+   - Create table/model `sms_messages`:
+     - `id`
+     - `user_id` (nullable)
+     - `booking_intent_id` (nullable)
+     - `from_number`
+     - `body`
+     - `twilio_message_sid`
+     - `direction` ('inbound' | 'outbound')
+     - `created_at`
+   - Ensure uniqueness or guards on `twilio_message_sid` (idempotent processing).
+
+4. Conversation Logic:
+   - On inbound SMS from verified user:
+     - Try to find an existing `booking_intent` for that user with status in ('PENDING_INFO').
+     - If found:
+       - Treat message as continuation to fill missing fields.
+     - Else:
+       - Start a new `booking_intent`.
+
+5. Parsing Logic (implement as pure functions for easy testing):
+   - `parseCourse(body: string): string | null`
+   - `parseDate(body: string, now: Date): Date | null`
+     - Handle explicit dates (e.g., "Nov 15 2025", "11/15/25").
+     - Handle relative dates (“today”, “tomorrow”, “this Saturday”, “next Friday”) using America/Chicago timezone.
+   - `parseTime(body: string): string | null`
+     - Accept “9am”, “9:00 am”, “14:30”.
+   - `parsePlayers(body: string): number | null`
+     - Accept numerals and simple words (“two”, “3 players”).
+   - For follow-up messages, only parse values for fields still missing.
+
+6. Completion Rules:
+   - After merging parsed values with current `booking_intent`:
+     - If all four fields are present and valid:
+       - Set status to `READY_FOR_BOOKING_QUEUE`.
+       - Enqueue a booking job or create a `booking` record stub:
+         - Include user_id, course_name, date, time, players, source='sms'.
+       - Respond via TwiML:
+         - “Got it ✅ I’ll work on [players] players at [course] at [time] on [date].”
+     - If not all fields are present:
+       - Keep / set status `PENDING_INFO`.
+       - Respond with the next clarifying question:
+         - Only ask for missing fields; be explicit.
+         - Examples:
+           - Missing players only: “How many players?”
+           - Missing time only: “What time would you like to play?”
+           - Multiple missing: “I’ve got [course] on [date]. What time and how many players?”
+
+7. Edge Handling:
+   - If parsed date is in the past → ask user to provide a future date.
+   - If message is impossible to parse and no progress after 3 attempts:
+     - Mark intent `FAILED_INCOMPLETE_INFO`.
+     - Reply: “I wasn’t able to get all the details; please text again with course, date, time, and number of players.”
+   - Ensure all responses are returned as valid TwiML with status 200.
+
+8. Testing:
+   - Add unit tests for:
+     - Parser functions.
+     - Intent lifecycle:
+       - new request (all fields present)
+       - new request (some fields missing → follow-up)
+       - continuation message completing the intent
+   - Add an integration-style test for `/sms/inbound` happy path and error path.
+
+Output:
+- Updated route registration including `/sms/inbound`.
+- Models/migrations for `booking_intents` and `sms_messages`.
+- Parser utilities with tests.
+- Example Twilio webhook payload tests to validate end-to-end behavior.

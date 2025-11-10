@@ -8,6 +8,7 @@ export const users = pgTable("users", {
   id: serial("id").primaryKey(),
   email: varchar("email", { length: 255 }).notNull().unique(),
   password: varchar("password", { length: 255 }).notNull(),
+  phoneNumber: varchar("phone_number", { length: 20 }),
   role: varchar("role", { length: 20 }).notNull().default("user"), // "user" or "admin"
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
@@ -75,10 +76,55 @@ export const messages = pgTable("messages", {
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
+export const bookingIntents = pgTable("booking_intents", {
+  id: serial("id").primaryKey(),
+  userId: integer("user_id").references(() => users.id).notNull(),
+  courseName: varchar("course_name", { length: 255 }),
+  date: varchar("date", { length: 10 }), // YYYY-MM-DD format
+  time: varchar("time", { length: 5 }), // HH:mm format
+  players: integer("players"),
+  status: varchar("status", { length: 30 }).notNull().default("PENDING_INFO"), // PENDING_INFO, READY_FOR_BOOKING_QUEUE, FAILED_INCOMPLETE_INFO
+  source: varchar("source", { length: 20 }).notNull().default("sms"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const smsMessages = pgTable("sms_messages", {
+  id: serial("id").primaryKey(),
+  userId: integer("user_id").references(() => users.id),
+  bookingIntentId: integer("booking_intent_id").references(() => bookingIntents.id),
+  fromNumber: varchar("from_number", { length: 20 }).notNull(),
+  body: text("body").notNull(),
+  twilioMessageSid: varchar("twilio_message_sid", { length: 100 }).notNull().unique(),
+  direction: varchar("direction", { length: 10 }).notNull(), // 'inbound' | 'outbound'
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
 // Relations
 export const usersRelations = relations(users, ({ many }) => ({
   credentials: many(credentials),
   bookings: many(bookings),
+  bookingIntents: many(bookingIntents),
+  smsMessages: many(smsMessages),
+}));
+
+export const bookingIntentsRelations = relations(bookingIntents, ({ one, many }) => ({
+  user: one(users, {
+    fields: [bookingIntents.userId],
+    references: [users.id],
+  }),
+  smsMessages: many(smsMessages),
+}));
+
+export const smsMessagesRelations = relations(smsMessages, ({ one }) => ({
+  user: one(users, {
+    fields: [smsMessages.userId],
+    references: [users.id],
+  }),
+  bookingIntent: one(bookingIntents, {
+    fields: [smsMessages.bookingIntentId],
+    references: [bookingIntents.id],
+  }),
 }));
 
 export const coursesRelations = relations(courses, ({ many }) => ({
@@ -159,6 +205,17 @@ export const insertMessageSchema = createInsertSchema(messages).omit({
   createdAt: true,
 });
 
+export const insertBookingIntentSchema = createInsertSchema(bookingIntents).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+
+export const insertSmsMessageSchema = createInsertSchema(smsMessages).omit({
+  id: true,
+  createdAt: true,
+});
+
 // Inferred types
 export type User = typeof users.$inferSelect;
 export type Course = typeof courses.$inferSelect;
@@ -166,6 +223,8 @@ export type Credential = typeof credentials.$inferSelect;
 export type Booking = typeof bookings.$inferSelect;
 export type CourseAlias = typeof courseAliases.$inferSelect;
 export type Message = typeof messages.$inferSelect;
+export type BookingIntent = typeof bookingIntents.$inferSelect;
+export type SmsMessage = typeof smsMessages.$inferSelect;
 
 export type InsertUser = z.infer<typeof insertUserSchema>;
 export type InsertCourse = z.infer<typeof insertCourseSchema>;
@@ -173,6 +232,8 @@ export type InsertCredential = z.infer<typeof insertCredentialSchema>;
 export type InsertBooking = z.infer<typeof insertBookingSchema>;
 export type InsertCourseAlias = z.infer<typeof insertCourseAliasSchema>;
 export type InsertMessage = z.infer<typeof insertMessageSchema>;
+export type InsertBookingIntent = z.infer<typeof insertBookingIntentSchema>;
+export type InsertSmsMessage = z.infer<typeof insertSmsMessageSchema>;
 
 // Legacy Zod schemas for validation (keeping for frontend compatibility)
 export const authUserSchema = z.object({
