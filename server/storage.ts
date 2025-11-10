@@ -1,6 +1,6 @@
-import { users, courses, credentials, bookings, courseAliases, messages, type User, type Course, type Credential, type Booking, type Message, type InsertUser, type InsertCourse, type InsertCredential, type InsertBooking, type InsertMessage } from "@shared/schema";
+import { users, courses, credentials, bookings, courseAliases, messages, bookingIntents, smsMessages, type User, type Course, type Credential, type Booking, type Message, type BookingIntent, type SmsMessage, type InsertUser, type InsertCourse, type InsertCredential, type InsertBooking, type InsertMessage, type InsertBookingIntent, type InsertSmsMessage } from "@shared/schema";
 import { db } from "./db";
-import { eq, desc, or, like, sql } from "drizzle-orm";
+import { eq, desc, or, like, sql, and } from "drizzle-orm";
 
 // Database storage implementation using PostgreSQL via Drizzle ORM
 
@@ -8,7 +8,9 @@ export interface IStorage {
   // User operations
   getUser(id: number): Promise<User | undefined>;
   getUserByEmail(email: string): Promise<User | undefined>;
+  getUserByPhoneNumber(phoneNumber: string): Promise<User | undefined>;
   createUser(user: InsertUser): Promise<User>;
+  updateUser(id: number, user: Partial<InsertUser>): Promise<User | undefined>;
   
   // Course operations
   getCourses(): Promise<Course[]>;
@@ -38,6 +40,17 @@ export interface IStorage {
   getMessagesByPhone(userPhone: string): Promise<Message[]>;
   createMessage(message: InsertMessage): Promise<Message>;
   getConversations(): Promise<Array<{ userPhone: string; lastMessage: Message; messageCount: number }>>;
+  
+  // Booking Intent operations
+  getBookingIntent(id: number): Promise<BookingIntent | undefined>;
+  getActiveBookingIntent(userId: number): Promise<BookingIntent | undefined>;
+  createBookingIntent(intent: InsertBookingIntent): Promise<BookingIntent>;
+  updateBookingIntent(id: number, intent: Partial<InsertBookingIntent>): Promise<BookingIntent | undefined>;
+  
+  // SMS Message operations
+  getSmsMessage(twilioMessageSid: string): Promise<SmsMessage | undefined>;
+  createSmsMessage(message: InsertSmsMessage): Promise<SmsMessage>;
+  getSmsMessagesByIntent(intentId: number): Promise<SmsMessage[]>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -52,12 +65,26 @@ export class DatabaseStorage implements IStorage {
     return user || undefined;
   }
 
+  async getUserByPhoneNumber(phoneNumber: string): Promise<User | undefined> {
+    const [user] = await db.select().from(users).where(eq(users.phoneNumber, phoneNumber));
+    return user || undefined;
+  }
+
   async createUser(insertUser: InsertUser): Promise<User> {
     const [user] = await db
       .insert(users)
       .values(insertUser)
       .returning();
     return user;
+  }
+
+  async updateUser(id: number, user: Partial<InsertUser>): Promise<User | undefined> {
+    const [updatedUser] = await db
+      .update(users)
+      .set({ ...user, updatedAt: new Date() })
+      .where(eq(users.id, id))
+      .returning();
+    return updatedUser || undefined;
   }
   
   // Course operations
@@ -236,6 +263,67 @@ export class DatabaseStorage implements IStorage {
       lastMessage: data.lastMessage,
       messageCount: data.messageCount,
     }));
+  }
+
+  // Booking Intent operations
+  async getBookingIntent(id: number): Promise<BookingIntent | undefined> {
+    const [intent] = await db.select().from(bookingIntents).where(eq(bookingIntents.id, id));
+    return intent || undefined;
+  }
+
+  async getActiveBookingIntent(userId: number): Promise<BookingIntent | undefined> {
+    const [intent] = await db
+      .select()
+      .from(bookingIntents)
+      .where(and(
+        eq(bookingIntents.userId, userId),
+        eq(bookingIntents.status, 'PENDING_INFO')
+      ))
+      .orderBy(desc(bookingIntents.createdAt))
+      .limit(1);
+    return intent || undefined;
+  }
+
+  async createBookingIntent(intent: InsertBookingIntent): Promise<BookingIntent> {
+    const [newIntent] = await db
+      .insert(bookingIntents)
+      .values(intent)
+      .returning();
+    return newIntent;
+  }
+
+  async updateBookingIntent(id: number, intent: Partial<InsertBookingIntent>): Promise<BookingIntent | undefined> {
+    const [updatedIntent] = await db
+      .update(bookingIntents)
+      .set({ ...intent, updatedAt: new Date() })
+      .where(eq(bookingIntents.id, id))
+      .returning();
+    return updatedIntent || undefined;
+  }
+
+  // SMS Message operations
+  async getSmsMessage(twilioMessageSid: string): Promise<SmsMessage | undefined> {
+    const [message] = await db
+      .select()
+      .from(smsMessages)
+      .where(eq(smsMessages.twilioMessageSid, twilioMessageSid));
+    return message || undefined;
+  }
+
+  async createSmsMessage(message: InsertSmsMessage): Promise<SmsMessage> {
+    const [newMessage] = await db
+      .insert(smsMessages)
+      .values(message)
+      .returning();
+    return newMessage;
+  }
+
+  async getSmsMessagesByIntent(intentId: number): Promise<SmsMessage[]> {
+    return await db
+      .select()
+      .from(smsMessages)
+      .where(eq(smsMessages.bookingIntentId, intentId))
+      .orderBy(smsMessages.createdAt);
   }
 }
 
