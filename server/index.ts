@@ -3,6 +3,7 @@ import session from "express-session";
 import MemoryStore from "memorystore";
 import { registerRoutes } from "./routes";
 import { registerAdminRoutes } from "./admin";
+import { registerSmsRoutes } from "./sms";
 import { setupVite, serveStatic, log } from "./vite";
 import { seedDatabase } from "./seed";
 
@@ -91,6 +92,9 @@ app.use((req, res, next) => {
 (async () => {
   // Register admin routes first (before API routes)
   registerAdminRoutes(app);
+  
+  // Register SMS webhook routes
+  registerSmsRoutes(app);
   
   const server = await registerRoutes(app);
 

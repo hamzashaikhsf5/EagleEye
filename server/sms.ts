@@ -1,0 +1,259 @@
+import type { Express, Request, Response } from "express";
+import { storage } from "./storage";
+import { parseCourse, parseDate, parseTime, parsePlayers, formatDateForStorage, formatDateForDisplay, formatTimeForDisplay } from "./sms-parser";
+import { getTwilioClient } from "./twilio";
+
+/**
+ * Normalize phone number to E.164 format
+ * Twilio sends numbers like +1234567890
+ */
+function normalizePhoneNumber(phoneNumber: string): string {
+  // Remove all non-digit characters except +
+  return phoneNumber.replace(/[^\d+]/g, '');
+}
+
+/**
+ * Generate TwiML response
+ */
+function generateTwiML(message: string): string {
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<Response>
+  <Message>${escapeXml(message)}</Message>
+</Response>`;
+}
+
+/**
+ * Escape XML special characters
+ */
+function escapeXml(unsafe: string): string {
+  return unsafe
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
+
+/**
+ * Send SMS reply via Twilio
+ */
+async function sendSmsReply(to: string, body: string): Promise<void> {
+  try {
+    const twilio = await getTwilioClient();
+    const fromNumber = process.env.TWILIO_PHONE_NUMBER;
+    
+    if (!fromNumber) {
+      console.warn('TWILIO_PHONE_NUMBER not configured, cannot send SMS reply');
+      return;
+    }
+    
+    await twilio.messages.create({
+      to,
+      from: fromNumber,
+      body
+    });
+  } catch (error) {
+    console.error('Error sending SMS reply:', error);
+  }
+}
+
+/**
+ * Handle inbound SMS webhook from Twilio
+ */
+export function registerSmsRoutes(app: Express) {
+  app.post("/sms/inbound", async (req: Request, res: Response) => {
+    try {
+      // Extract Twilio webhook payload
+      const {
+        From: fromNumber,
+        Body: messageBody,
+        MessageSid: twilioMessageSid
+      } = req.body;
+
+      if (!fromNumber || !messageBody || !twilioMessageSid) {
+        console.error('Invalid Twilio webhook payload:', req.body);
+        return res.status(400).send('Invalid request');
+      }
+
+      // Log inbound message
+      console.log(`Inbound SMS from ${fromNumber}: "${messageBody}"`);
+
+      // Idempotency check: has this message already been processed?
+      const existingSmsMessage = await storage.getSmsMessage(twilioMessageSid);
+      if (existingSmsMessage) {
+        console.log(`Message ${twilioMessageSid} already processed, returning 200`);
+        return res.status(200).type('text/xml').send(generateTwiML('Message already processed'));
+      }
+
+      // Normalize phone number
+      const normalizedPhone = normalizePhoneNumber(fromNumber);
+
+      // Step 1: Verify user
+      const user = await storage.getUserByPhoneNumber(normalizedPhone);
+      if (!user) {
+        console.log(`No user found for phone number: ${normalizedPhone}`);
+        
+        // Save SMS message (without user_id)
+        await storage.createSmsMessage({
+          userId: null,
+          bookingIntentId: null,
+          fromNumber: normalizedPhone,
+          body: messageBody,
+          twilioMessageSid,
+          direction: 'inbound'
+        });
+        
+        const replyMessage = "We couldn't match this number to an Eagle Eye account. Please sign up or update your profile with this number.";
+        return res.status(200).type('text/xml').send(generateTwiML(replyMessage));
+      }
+
+      // Step 2: Load or create booking intent
+      let bookingIntent = await storage.getActiveBookingIntent(user.id);
+      const isNewIntent = !bookingIntent;
+
+      if (!bookingIntent) {
+        // Create new booking intent
+        bookingIntent = await storage.createBookingIntent({
+          userId: user.id,
+          courseName: null,
+          date: null,
+          time: null,
+          players: null,
+          status: 'PENDING_INFO',
+          source: 'sms'
+        });
+        console.log(`Created new booking intent ${bookingIntent.id} for user ${user.id}`);
+      }
+
+      // Save SMS message with booking intent
+      await storage.createSmsMessage({
+        userId: user.id,
+        bookingIntentId: bookingIntent.id,
+        fromNumber: normalizedPhone,
+        body: messageBody,
+        twilioMessageSid,
+        direction: 'inbound'
+      });
+
+      // Step 3: Parse the message for booking details
+      const parsedCourse = await parseCourse(messageBody);
+      const parsedDate = parseDate(messageBody);
+      const parsedTime = parseTime(messageBody);
+      const parsedPlayers = parsePlayers(messageBody);
+
+      console.log('Parsed values:', { parsedCourse, parsedDate, parsedTime, parsedPlayers });
+
+      // Step 4: Merge parsed values with existing booking intent
+      const updatedCourse = parsedCourse || bookingIntent.courseName;
+      const updatedDate = parsedDate ? formatDateForStorage(parsedDate) : bookingIntent.date;
+      const updatedTime = parsedTime || bookingIntent.time;
+      const updatedPlayers = parsedPlayers || bookingIntent.players;
+
+      // Check if date is in the past
+      if (parsedDate) {
+        const now = new Date();
+        if (parsedDate < now) {
+          const replyMessage = "That date is in the past. Please provide a future date for your tee time.";
+          return res.status(200).type('text/xml').send(generateTwiML(replyMessage));
+        }
+      }
+
+      // Update booking intent with all known values
+      await storage.updateBookingIntent(bookingIntent.id, {
+        courseName: updatedCourse,
+        date: updatedDate,
+        time: updatedTime,
+        players: updatedPlayers
+      });
+
+      // Step 5: Check if all required fields are present
+      const hasAllFields = updatedCourse && updatedDate && updatedTime && updatedPlayers;
+
+      if (hasAllFields) {
+        // Mark as ready for booking queue
+        await storage.updateBookingIntent(bookingIntent.id, {
+          status: 'READY_FOR_BOOKING_QUEUE'
+        });
+
+        // Create a booking record
+        const courses = await storage.getCourses();
+        const matchedCourse = courses.find(c => 
+          c.name.toLowerCase().includes(updatedCourse!.toLowerCase()) ||
+          updatedCourse!.toLowerCase().includes(c.name.toLowerCase())
+        );
+
+        if (matchedCourse) {
+          await storage.createBooking({
+            userId: user.id,
+            courseId: matchedCourse.id,
+            date: updatedDate!,
+            time: updatedTime!,
+            players: updatedPlayers!,
+            status: 'pending',
+            bookingRef: null
+          });
+          console.log(`Created booking for user ${user.id} at ${matchedCourse.name}`);
+        }
+
+        // Send confirmation
+        const formattedDate = formatDateForDisplay(updatedDate!);
+        const formattedTime = formatTimeForDisplay(updatedTime!);
+        const replyMessage = `Got it ✅ I'll work on ${updatedPlayers} players at ${updatedCourse} at ${formattedTime} on ${formattedDate}.`;
+        
+        return res.status(200).type('text/xml').send(generateTwiML(replyMessage));
+      } else {
+        // Missing fields - ask for them
+        const missingFields = [];
+        if (!updatedCourse) missingFields.push('course');
+        if (!updatedDate) missingFields.push('date');
+        if (!updatedTime) missingFields.push('time');
+        if (!updatedPlayers) missingFields.push('number of players');
+
+        let replyMessage = '';
+        
+        if (isNewIntent && missingFields.length > 2) {
+          // First message, multiple missing fields
+          if (updatedCourse) {
+            replyMessage = `I've got ${updatedCourse}. What ${missingFields.filter(f => f !== 'course').join(' and ')}?`;
+          } else if (updatedDate) {
+            const formattedDate = formatDateForDisplay(updatedDate!);
+            replyMessage = `I've got ${formattedDate}. What ${missingFields.filter(f => f !== 'date').join(' and ')}?`;
+          } else {
+            replyMessage = `I need the ${missingFields.join(', ')}. Please provide all details (e.g., "2 players at LakePark GC at 9am on Nov 15").`;
+          }
+        } else if (missingFields.length === 1) {
+          // Only one field missing
+          if (missingFields[0] === 'course') {
+            replyMessage = "What golf course would you like to book at?";
+          } else if (missingFields[0] === 'date') {
+            replyMessage = "What date would you like to play?";
+          } else if (missingFields[0] === 'time') {
+            replyMessage = "What time would you like to play?";
+          } else if (missingFields[0] === 'number of players') {
+            replyMessage = "How many players?";
+          }
+        } else {
+          // Multiple missing fields, provide context
+          const knownInfo = [];
+          if (updatedCourse) knownInfo.push(updatedCourse);
+          if (updatedDate) knownInfo.push(`on ${formatDateForDisplay(updatedDate)}`);
+          if (updatedTime) knownInfo.push(`at ${formatTimeForDisplay(updatedTime)}`);
+          if (updatedPlayers) knownInfo.push(`for ${updatedPlayers} players`);
+          
+          if (knownInfo.length > 0) {
+            replyMessage = `I've got ${knownInfo.join(' ')}. What ${missingFields.join(' and ')}?`;
+          } else {
+            replyMessage = `I need the ${missingFields.join(' and ')}. Please provide these details.`;
+          }
+        }
+
+        return res.status(200).type('text/xml').send(generateTwiML(replyMessage));
+      }
+
+    } catch (error) {
+      console.error('Error processing inbound SMS:', error);
+      const errorMessage = "Sorry, something went wrong. Please resend your request with course, date, time, and number of players.";
+      return res.status(200).type('text/xml').send(generateTwiML(errorMessage));
+    }
+  });
+}
