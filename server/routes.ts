@@ -94,16 +94,27 @@ export async function registerRoutes(app: Express): Promise<Server> {
     try {
       const { email, password } = req.body;
       
+      // Validate input types
+      if (typeof email !== 'string' || typeof password !== 'string') {
+        return res.status(400).json({ message: "Invalid credentials" });
+      }
+      
+      // Normalize inputs
+      const normalizedEmail = email.trim();
+      const normalizedPassword = password.trim();
+      
       // Check if credentials match admin credentials (server-side only)
       const adminEmail = process.env.ADMIN_EMAIL;
       const adminPassword = process.env.ADMIN_PASSWORD;
       
-      if (adminEmail && adminPassword && email === adminEmail && password === adminPassword) {
+      if (adminEmail && adminPassword && 
+          normalizedEmail.toLowerCase() === adminEmail.trim().toLowerCase() && 
+          normalizedPassword === adminPassword.trim()) {
         // Admin login - set admin session
         const adminReq = req as any;
         if (adminReq.session) {
           adminReq.session.authenticated = true;
-          adminReq.session.adminEmail = email;
+          adminReq.session.adminEmail = normalizedEmail;
         }
         
         // Generate JWT for admin (optional, for API compatibility)
@@ -111,21 +122,21 @@ export async function registerRoutes(app: Express): Promise<Server> {
           throw new Error('SESSION_SECRET environment variable is required');
         }
         const token = jwt.sign(
-          { userId: 0, email: email, role: 'admin' },
+          { userId: 0, email: normalizedEmail, role: 'admin' },
           process.env.SESSION_SECRET,
           { expiresIn: '7d' }
         );
         
-        console.log(`Admin logged in via unified auth: ${email}`);
+        console.log(`Admin logged in via unified auth: ${normalizedEmail}`);
         return res.json({ 
-          user: { id: '0', email: email }, 
+          user: { id: '0', email: normalizedEmail }, 
           token,
           isAdmin: true 
         });
       }
       
       // Regular user login
-      const user = await storage.getUserByEmail(email);
+      const user = await storage.getUserByEmail(normalizedEmail);
       if (!user) {
         return res.status(401).json({ message: "Invalid credentials" });
       }
