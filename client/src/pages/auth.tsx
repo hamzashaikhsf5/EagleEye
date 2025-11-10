@@ -37,12 +37,23 @@ export default function AuthPage() {
   const handleSignIn = async (data: InsertAuthUser) => {
     try {
       setIsLoading(true);
-      await signIn(data.email, data.password);
-      toast({
-        title: "Welcome back!",
-        description: "You have successfully signed in.",
-      });
-      setLocation("/dashboard");
+      const result = await signIn(data.email, data.password);
+      
+      // Check if user is admin based on server response
+      if (result && (result as any).isAdmin) {
+        toast({
+          title: "Welcome, Admin!",
+          description: "Redirecting to admin portal...",
+        });
+        // Redirect to admin portal
+        window.location.href = "/admin";
+      } else {
+        toast({
+          title: "Welcome back!",
+          description: "You have successfully signed in.",
+        });
+        setLocation("/dashboard");
+      }
     } catch (error) {
       toast({
         title: "Sign in failed",

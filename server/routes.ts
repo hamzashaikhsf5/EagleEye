@@ -93,7 +93,37 @@ export async function registerRoutes(app: Express): Promise<Server> {
     try {
       const { email, password } = req.body;
       
-      // Find user
+      // Check if credentials match admin credentials (server-side only)
+      const adminEmail = process.env.ADMIN_EMAIL;
+      const adminPassword = process.env.ADMIN_PASSWORD;
+      
+      if (adminEmail && adminPassword && email === adminEmail && password === adminPassword) {
+        // Admin login - set admin session
+        const adminReq = req as any;
+        if (adminReq.session) {
+          adminReq.session.authenticated = true;
+          adminReq.session.adminEmail = email;
+        }
+        
+        // Generate JWT for admin (optional, for API compatibility)
+        if (!process.env.SESSION_SECRET) {
+          throw new Error('SESSION_SECRET environment variable is required');
+        }
+        const token = jwt.sign(
+          { userId: 0, email: email, role: 'admin' },
+          process.env.SESSION_SECRET,
+          { expiresIn: '7d' }
+        );
+        
+        console.log(`Admin logged in via unified auth: ${email}`);
+        return res.json({ 
+          user: { id: '0', email: email }, 
+          token,
+          isAdmin: true 
+        });
+      }
+      
+      // Regular user login
       const user = await storage.getUserByEmail(email);
       if (!user) {
         return res.status(401).json({ message: "Invalid credentials" });
@@ -115,7 +145,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         { expiresIn: '7d' }
       );
       
-      res.json({ user: { id: user.id.toString(), email: user.email }, token });
+      res.json({ user: { id: user.id.toString(), email: user.email }, token, isAdmin: false });
     } catch (error) {
       console.error('Signin error:', error);
       res.status(500).json({ message: "Internal server error" });
