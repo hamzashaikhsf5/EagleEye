@@ -4,6 +4,7 @@ import { storage } from "./storage";
 import { insertUserSchema, insertCourseSchema, insertCredentialSchema, insertBookingSchema } from "@shared/schema";
 import bcrypt from "bcrypt";
 import jwt from "jsonwebtoken";
+import twilio from "twilio";
 
 export async function registerRoutes(app: Express): Promise<Server> {
   
@@ -570,6 +571,58 @@ export async function registerRoutes(app: Express): Promise<Server> {
     } catch (error) {
       console.error('Golf API get course credentials error:', error);
       res.status(500).json({ ok: false, error: "Failed to fetch credentials" });
+    }
+  });
+
+  // Twilio webhook for incoming SMS
+  app.post("/twilio/sms", async (req, res) => {
+    try {
+      // Validate Twilio signature to prevent spoofed requests
+      const twilioAuthToken = process.env.TWILIO_AUTH_TOKEN;
+      if (!twilioAuthToken) {
+        console.error('TWILIO_AUTH_TOKEN not configured - webhook disabled for security');
+        return res.status(500).send('Webhook not configured');
+      }
+
+      const twilioSignature = req.headers['x-twilio-signature'] as string;
+      
+      // Construct full URL for signature validation (accounting for proxies)
+      const protocol = req.headers['x-forwarded-proto'] || req.protocol;
+      const host = req.headers['x-forwarded-host'] || req.get('host');
+      const url = `${protocol}://${host}${req.originalUrl}`;
+      
+      if (!twilio.validateRequest(twilioAuthToken, twilioSignature, url, req.body)) {
+        console.error('Invalid Twilio signature - possible spoofed request');
+        return res.status(403).send('Forbidden');
+      }
+
+      const { From, Body, MessageSid } = req.body;
+      
+      if (!From || !Body) {
+        console.error('Invalid Twilio webhook payload');
+        // Return 200 to Twilio even on error to prevent retries
+        res.type('text/xml');
+        return res.send('<?xml version="1.0" encoding="UTF-8"?><Response></Response>');
+      }
+
+      // Log incoming message to database
+      await storage.createMessage({
+        userPhone: From,
+        direction: 'inbound',
+        body: Body,
+        twilioSid: MessageSid || null,
+      });
+
+      console.log(`Received SMS from ${From}: ${Body}`);
+      
+      // Respond with TwiML (empty response)
+      res.type('text/xml');
+      res.send('<?xml version="1.0" encoding="UTF-8"?><Response></Response>');
+    } catch (error) {
+      console.error('Twilio webhook error:', error);
+      // Return 200 to Twilio even on error to prevent retries
+      res.type('text/xml');
+      res.send('<?xml version="1.0" encoding="UTF-8"?><Response></Response>');
     }
   });
 

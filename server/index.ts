@@ -10,11 +10,17 @@ const app = express();
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
+// Verify SESSION_SECRET is configured (fail closed for security)
+if (!process.env.SESSION_SECRET) {
+  console.error('FATAL: SESSION_SECRET environment variable is required for admin authentication');
+  process.exit(1);
+}
+
 const MemoryStoreSession = MemoryStore(session);
 
 app.use(
   session({
-    secret: process.env.SESSION_SECRET || "eagleeye-admin-secret",
+    secret: process.env.SESSION_SECRET,
     resave: false,
     saveUninitialized: false,
     store: new MemoryStoreSession({
