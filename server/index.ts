@@ -90,25 +90,29 @@ app.use((req, res, next) => {
   // Seed the database with default data
   await seedDatabase();
 
-  // Verify Twilio configuration at startup (fail-fast if auth token missing)
+  // Verify Twilio configuration at startup (warn if auth token missing)
   try {
     const { getTwilioAuthToken } = await import('./twilio');
     const authToken = await getTwilioAuthToken();
     if (!authToken) {
-      throw new Error('TWILIO_AUTH_TOKEN environment variable is required for webhook signature validation');
+      console.warn('⚠️  WARNING: TWILIO_AUTH_TOKEN is not configured');
+      console.warn('⚠️  Twilio webhook signature validation is DISABLED');
+      console.warn('⚠️  SMS webhooks will return 503 until auth token is configured');
+      console.warn('');
+      console.warn('The Twilio connector uses API key authentication for sending SMS,');
+      console.warn('but webhook signature validation requires the primary Auth Token.');
+      console.warn('');
+      console.warn('To enable webhook validation, add TWILIO_AUTH_TOKEN to your secrets:');
+      console.warn('1. Find your Auth Token in Twilio Console > Account > API Keys & Tokens');
+      console.warn('2. Add it as a secret: TWILIO_AUTH_TOKEN=your_auth_token_here');
+      console.warn('3. Restart the deployment');
+    } else {
+      console.log('✓ Twilio webhook validation configured successfully');
     }
-    console.log('Twilio webhook validation configured successfully');
   } catch (error) {
-    console.error('FATAL: Twilio configuration incomplete - webhook signature validation will fail');
-    console.error('Error:', error instanceof Error ? error.message : String(error));
-    console.error('');
-    console.error('The Twilio connector uses API key authentication for sending SMS,');
-    console.error('but webhook signature validation requires the primary Auth Token.');
-    console.error('');
-    console.error('Please add TWILIO_AUTH_TOKEN to your secrets:');
-    console.error('1. Find your Auth Token in Twilio Console > Account > API Keys & Tokens');
-    console.error('2. Add it as a secret: TWILIO_AUTH_TOKEN=your_auth_token_here');
-    process.exit(1);
+    console.warn('⚠️  WARNING: Twilio configuration check failed');
+    console.warn('Error:', error instanceof Error ? error.message : String(error));
+    console.warn('Application will continue but webhook validation may not work');
   }
 
   app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {

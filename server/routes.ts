@@ -611,8 +611,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
       // Validate Twilio signature to prevent spoofed requests
       const twilioAuthToken = await getTwilioAuthToken();
       if (!twilioAuthToken) {
-        console.error('Twilio auth token not available - webhook disabled for security');
-        return res.status(500).send('Webhook not configured');
+        console.warn('Twilio webhook called but TWILIO_AUTH_TOKEN not configured - returning 503');
+        console.warn('Configure TWILIO_AUTH_TOKEN secret to enable webhook signature validation');
+        return res.status(503).send('Webhook not configured - TWILIO_AUTH_TOKEN required');
       }
 
       const twilioSignature = req.headers['x-twilio-signature'] as string;
