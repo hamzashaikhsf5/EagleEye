@@ -2,6 +2,7 @@ import type { Express, Request, Response } from "express";
 import { storage } from "./storage";
 import { parseCourse, parseDate, parseTime, parsePlayers, formatDateForStorage, formatDateForDisplay, formatTimeForDisplay } from "./sms-parser";
 import { getTwilioClient } from "./twilio";
+import { smsLogger } from "./logger";
 
 /**
  * Normalize phone number to E.164 format
@@ -71,18 +72,25 @@ export function registerSmsRoutes(app: Express) {
       } = req.body;
 
       if (!fromNumber || !messageBody || !twilioMessageSid) {
-        console.error('Invalid Twilio webhook payload:', req.body);
+        smsLogger.error({ payload: req.body }, 'Invalid Twilio webhook payload');
         return res.status(400).send('Invalid request');
       }
 
       // Log inbound message
-      console.log(`Inbound SMS from ${fromNumber}: "${messageBody}"`);
+      smsLogger.info({
+        from: fromNumber,
+        body: messageBody,
+        twilioSid: twilioMessageSid
+      }, 'Incoming SMS received');
 
 
       // Idempotency check: has this message already been processed?
       const existingSmsMessage = await storage.getSmsMessage(twilioMessageSid);
       if (existingSmsMessage) {
-        console.log(`Message ${twilioMessageSid} already processed, returning 200`);
+        smsLogger.warn({
+          twilioSid: twilioMessageSid,
+          existingMessageId: existingSmsMessage.id
+        }, 'Duplicate message detected (idempotency check)');
         return res.status(200).type('text/xml').send(generateTwiML('Message already processed'));
       }
 
@@ -92,7 +100,10 @@ export function registerSmsRoutes(app: Express) {
       // Step 1: Verify user
       const user = await storage.getUserByPhoneNumber(normalizedPhone);
       if (!user) {
-        console.log(`No user found for phone number: ${normalizedPhone}`);
+        smsLogger.warn({
+          phoneNumber: normalizedPhone,
+          twilioSid: twilioMessageSid
+        }, 'User not found for phone number');
         
         // Save SMS message (without user_id)
         await storage.createSmsMessage({
@@ -107,6 +118,11 @@ export function registerSmsRoutes(app: Express) {
         const replyMessage = "We couldn't match this number to an Eagle Eye account. Please sign up or update your profile with this number.";
         return res.status(200).type('text/xml').send(generateTwiML(replyMessage));
       }
+
+      smsLogger.info({
+        userId: user.id,
+        userEmail: user.email
+      }, 'User verified successfully');
 
       // Step 2: Load or create booking intent
       let bookingIntent = await storage.getActiveBookingIntent(user.id);
@@ -123,7 +139,10 @@ export function registerSmsRoutes(app: Express) {
           status: 'PENDING_INFO',
           source: 'sms'
         });
-        console.log(`Created new booking intent ${bookingIntent.id} for user ${user.id}`);
+        smsLogger.info({
+          intentId: bookingIntent.id,
+          userId: user.id
+        }, 'Created new booking intent');
       }
 
       // Save SMS message with booking intent
@@ -142,7 +161,15 @@ export function registerSmsRoutes(app: Express) {
       const parsedTime = parseTime(messageBody);
       const parsedPlayers = parsePlayers(messageBody);
 
-      console.log('Parsed values:', { parsedCourse, parsedDate, parsedTime, parsedPlayers });
+      smsLogger.info({
+        intentId: bookingIntent.id,
+        parsing: {
+          course: parsedCourse,
+          date: parsedDate ? formatDateForStorage(parsedDate) : null,
+          time: parsedTime,
+          players: parsedPlayers
+        }
+      }, 'SMS parsed successfully');
 
       // Step 4: Merge parsed values with existing booking intent
       const updatedCourse = parsedCourse || bookingIntent.courseName;
@@ -154,6 +181,10 @@ export function registerSmsRoutes(app: Express) {
       if (parsedDate) {
         const now = new Date();
         if (parsedDate < now) {
+          smsLogger.warn({
+            intentId: bookingIntent.id,
+            requestedDate: formatDateForStorage(parsedDate)
+          }, 'Requested date is in the past');
           const replyMessage = "That date is in the past. Please provide a future date for your tee time.";
           return res.status(200).type('text/xml').send(generateTwiML(replyMessage));
         }
@@ -176,6 +207,16 @@ export function registerSmsRoutes(app: Express) {
           status: 'READY_FOR_BOOKING_QUEUE'
         });
 
+        smsLogger.info({
+          intentId: bookingIntent.id,
+          bookingDetails: {
+            course: updatedCourse,
+            date: updatedDate,
+            time: updatedTime,
+            players: updatedPlayers
+          }
+        }, 'All booking fields collected - ready for queue');
+
         // Create a booking record
         const courses = await storage.getCourses();
         const matchedCourse = courses.find(c => 
@@ -184,7 +225,7 @@ export function registerSmsRoutes(app: Express) {
         );
 
         if (matchedCourse) {
-          await storage.createBooking({
+          const booking = await storage.createBooking({
             userId: user.id,
             courseId: matchedCourse.id,
             date: updatedDate!,
@@ -193,7 +234,22 @@ export function registerSmsRoutes(app: Express) {
             status: 'pending',
             bookingRef: null
           });
-          console.log(`Created booking for user ${user.id} at ${matchedCourse.name}`);
+          
+          smsLogger.info({
+            bookingId: booking.id,
+            userId: user.id,
+            courseId: matchedCourse.id,
+            courseName: matchedCourse.name,
+            date: updatedDate,
+            time: updatedTime,
+            players: updatedPlayers
+          }, '✅ Booking created and queued successfully');
+        } else {
+          smsLogger.warn({
+            intentId: bookingIntent.id,
+            requestedCourse: updatedCourse,
+            availableCourses: courses.map(c => c.name)
+          }, 'Could not match course name to database');
         }
 
         // Send confirmation
@@ -209,6 +265,17 @@ export function registerSmsRoutes(app: Express) {
         if (!updatedDate) missingFields.push('date');
         if (!updatedTime) missingFields.push('time');
         if (!updatedPlayers) missingFields.push('number of players');
+
+        smsLogger.info({
+          intentId: bookingIntent.id,
+          missingFields,
+          currentState: {
+            course: updatedCourse,
+            date: updatedDate,
+            time: updatedTime,
+            players: updatedPlayers
+          }
+        }, 'Booking incomplete - asking for missing fields');
 
         let replyMessage = '';
         
@@ -252,7 +319,16 @@ export function registerSmsRoutes(app: Express) {
       }
 
     } catch (error) {
-      console.error('Error processing inbound SMS:', error);
+      smsLogger.error({
+        error: error instanceof Error ? {
+          message: error.message,
+          stack: error.stack,
+          name: error.name
+        } : String(error),
+        twilioSid: req.body.MessageSid,
+        from: req.body.From
+      }, '❌ Error processing inbound SMS');
+      
       const errorMessage = "Sorry, something went wrong. Please resend your request with course, date, time, and number of players.";
       return res.status(200).type('text/xml').send(generateTwiML(errorMessage));
     }
