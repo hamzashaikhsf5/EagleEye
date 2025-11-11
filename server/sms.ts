@@ -85,7 +85,6 @@ export function registerSmsRoutes(app: Express) {
         return res.status(200).type('text/xml').send(generateTwiML('Message already processed'));
       }
        res.type("text/xml").send(twiml.toString());
-      
       // Normalize phone number
       const normalizedPhone = normalizePhoneNumber(fromNumber);
 
@@ -257,4 +256,6 @@ export function registerSmsRoutes(app: Express) {
       return res.status(200).type('text/xml').send(generateTwiML(errorMessage));
     }
   });
+  console.log("Incoming SMS:", req.body);
+  console.log("Parsed message:", parsedResult);
 }
