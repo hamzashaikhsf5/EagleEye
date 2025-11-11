@@ -239,6 +239,12 @@ export type InsertSmsMessage = z.infer<typeof insertSmsMessageSchema>;
 export const authUserSchema = z.object({
   email: z.string().email("Please enter a valid email address"),
   password: z.string().min(6, "Password must be at least 6 characters"),
+  phoneNumber: z.string().min(10, "Phone number must be at least 10 digits"),
+});
+
+export const signInSchema = z.object({
+  email: z.string().email("Please enter a valid email address"),
+  password: z.string().min(6, "Password must be at least 6 characters"),
 });
 
 export const courseSchema = z.object({

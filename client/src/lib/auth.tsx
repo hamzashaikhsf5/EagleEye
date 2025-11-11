@@ -6,7 +6,7 @@ interface AuthContextType {
   user: AuthUser | null;
   isLoading: boolean;
   signIn: (email: string, password: string) => Promise<any>;
-  signUp: (email: string, password: string) => Promise<void>;
+  signUp: (email: string, password: string, phoneNumber: string) => Promise<void>;
   signOut: () => Promise<void>;
 }
 
@@ -29,8 +29,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return response;
   };
 
-  const signUp = async (email: string, password: string) => {
-    const { user } = await mockApi.signUp({ email, password });
+  const signUp = async (email: string, password: string, phoneNumber: string) => {
+    const { user } = await mockApi.signUp({ email, password, phoneNumber });
     setUser(user);
   };
 

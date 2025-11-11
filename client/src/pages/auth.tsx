@@ -2,12 +2,16 @@ import { useState } from "react";
 import { useLocation } from "wouter";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { authUserSchema, type InsertAuthUser } from "@shared/schema";
+import { authUserSchema, signInSchema, type InsertAuthUser } from "@shared/schema";
+import { z } from "zod";
+
+type SignInForm = z.infer<typeof signInSchema>;
 import { useAuth } from "@/lib/auth";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useToast } from "@/hooks/use-toast";
 import { Eye } from "lucide-react";
@@ -17,9 +21,10 @@ export default function AuthPage() {
   const { signIn, signUp } = useAuth();
   const { toast } = useToast();
   const [isLoading, setIsLoading] = useState(false);
+  const [countryCode, setCountryCode] = useState("+1");
 
-  const signInForm = useForm<InsertAuthUser>({
-    resolver: zodResolver(authUserSchema),
+  const signInForm = useForm<SignInForm>({
+    resolver: zodResolver(signInSchema),
     defaultValues: {
       email: "",
       password: "",
@@ -31,10 +36,11 @@ export default function AuthPage() {
     defaultValues: {
       email: "",
       password: "",
+      phoneNumber: "",
     },
   });
 
-  const handleSignIn = async (data: InsertAuthUser) => {
+  const handleSignIn = async (data: SignInForm) => {
     try {
       setIsLoading(true);
       const result = await signIn(data.email, data.password);
@@ -68,7 +74,9 @@ export default function AuthPage() {
   const handleSignUp = async (data: InsertAuthUser) => {
     try {
       setIsLoading(true);
-      await signUp(data.email, data.password);
+      // Combine country code with phone number
+      const fullPhoneNumber = `${countryCode}${data.phoneNumber}`;
+      await signUp(data.email, data.password, fullPhoneNumber);
       toast({
         title: "Account created!",
         description: "Your account has been created successfully.",
@@ -198,6 +206,42 @@ export default function AuthPage() {
                               data-testid="input-signup-password"
                               {...field}
                             />
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                    <FormField
+                      control={signUpForm.control}
+                      name="phoneNumber"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>Phone Number</FormLabel>
+                          <FormControl>
+                            <div className="flex gap-2">
+                              <Select value={countryCode} onValueChange={setCountryCode}>
+                                <SelectTrigger className="w-24" data-testid="select-country-code">
+                                  <SelectValue placeholder="Code" />
+                                </SelectTrigger>
+                                <SelectContent>
+                                  <SelectItem value="+1">+1 (US)</SelectItem>
+                                  <SelectItem value="+44">+44 (UK)</SelectItem>
+                                  <SelectItem value="+61">+61 (AU)</SelectItem>
+                                  <SelectItem value="+1">+1 (CA)</SelectItem>
+                                </SelectContent>
+                              </Select>
+                              <Input
+                                placeholder="10-digit phone number"
+                                type="tel"
+                                maxLength={10}
+                                data-testid="input-signup-phone"
+                                {...field}
+                                onChange={(e) => {
+                                  const value = e.target.value.replace(/\D/g, '');
+                                  field.onChange(value);
+                                }}
+                              />
+                            </div>
                           </FormControl>
                           <FormMessage />
                         </FormItem>

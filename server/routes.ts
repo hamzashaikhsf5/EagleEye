@@ -67,10 +67,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
       // Hash password
       const hashedPassword = await bcrypt.hash(data.password, 10);
       
-      // Create user
+      // Create user with phone number
       const user = await storage.createUser({
         email: data.email,
-        password: hashedPassword
+        password: hashedPassword,
+        phoneNumber: data.phoneNumber || null
       });
       
       // Generate JWT

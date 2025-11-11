@@ -1,4 +1,8 @@
 import type { AuthUser, Course, Credential, Booking, InsertAuthUser, InsertCourse, InsertCredential } from "@shared/schema";
+import { signInSchema } from "@shared/schema";
+import { z } from "zod";
+
+type SignInCredentials = z.infer<typeof signInSchema>;
 
 // Auth token storage
 const AUTH_TOKEN_KEY = 'eagleeye_auth_token';
@@ -55,7 +59,7 @@ const apiRequest = async (endpoint: string, options: RequestInit = {}) => {
 // API functions
 export const mockApi = {
   // Auth endpoints
-  async signIn(credentials: InsertAuthUser): Promise<{ user: AuthUser; token: string }> {
+  async signIn(credentials: SignInCredentials): Promise<{ user: AuthUser; token: string }> {
     const response = await apiRequest('/auth/signin', {
       method: 'POST',
       body: JSON.stringify(credentials),
