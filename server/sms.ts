@@ -77,6 +77,7 @@ export function registerSmsRoutes(app: Express) {
 
       // Log inbound message
       console.log(`Inbound SMS from ${fromNumber}: "${messageBody}"`);
+      console.log("Incoming SMS:", req.body);
 
       // Idempotency check: has this message already been processed?
       const existingSmsMessage = await storage.getSmsMessage(twilioMessageSid);
@@ -256,6 +257,6 @@ export function registerSmsRoutes(app: Express) {
       return res.status(200).type('text/xml').send(generateTwiML(errorMessage));
     }
   });
-  console.log("Incoming SMS:", req.body);
+
   console.log("Parsed message:", parsedResult);
 }
