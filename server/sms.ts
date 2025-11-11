@@ -84,7 +84,8 @@ export function registerSmsRoutes(app: Express) {
         console.log(`Message ${twilioMessageSid} already processed, returning 200`);
         return res.status(200).type('text/xml').send(generateTwiML('Message already processed'));
       }
-
+       res.type("text/xml").send(twiml.toString());
+      
       // Normalize phone number
       const normalizedPhone = normalizePhoneNumber(fromNumber);
 
