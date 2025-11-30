@@ -1,0 +1,153 @@
+I am building EagleEye — an automated tee-time booking platform that:
+
+- Receives SMS booking commands via a Twilio webhook
+- Parses the user’s text into: course, date, time, player count
+- Validates the sender’s phone number and identity
+- Pulls stored credentials for that specific course from the database
+- Schedules background jobs that execute the booking at the release time
+- Uses Playwright to log into golf course websites and book tee times
+- Returns confirmations/failures over SMS
+
+Context from the PRD:
+- Unified platform (API + automation)
+- Credentials stored securely (AES-256)
+- Most courses release tee times ~7 days ahead at a specific minute
+- EagleEye must log in quickly and book within 1–2 seconds of release
+- Each course may have a slightly different booking flow and DOM structure
+- Our automation engine must support multiple courses by plugging in course-specific flows
+
+I need you to scaffold a **Playwright Playbook System** with the following file structure:
+
+-------------------------------------
+/playbook
+  /courses
+    - course_template.ts
+    - example_lakepark.ts
+  dispatcher.ts
+  types.ts
+  README.md
+-------------------------------------
+
+### 1. Install & Configure Playwright (Chromium only)
+- Add Playwright to package.json
+- Add a script for running the booking engine (e.g., `npm run book`)
+
+### 2. Create types.ts
+Define and export:
+
+interface BookingRequest {
+  userId: number;
+  courseName: string;
+  date: string;      // yyyy-mm-dd
+  time: string;      // hh:mm in 24hr
+  players: number;
+}
+
+interface CourseConfig {
+  loginUrl: string;
+  bookingUrl: string;
+  selectors: Record<string, string>;
+  requiresCreditCard: boolean;
+}
+
+### 3. Create course_template.ts
+This should be a **fully documented and reusable template** for any golf course.
+
+Include the following:
+
+- A CONFIG object containing:
+   loginUrl                 ← placeholder
+   bookingUrl               ← placeholder
+   selectors:
+      usernameInput
+      passwordInput
+      loginButton
+      datePicker
+      timeDropdown
+      courseDropdown
+      playersDropdown
+      credit card inputs
+      submitButton
+      confirmationElement
+   requiresCreditCard       ← placeholder true/false
+
+- A main function:
+   export async function bookTeeTime_TEMPLATE(page: Page, booking: BookingRequest)
+
+- The function must:
+   1. Fetch user credentials for that course from our database layer
+   2. Visit login page → enter username/password → click login → wait for networkidle
+   3. Navigate to booking page
+   4. Input date, time, number of players, course
+   5. Optionally input credit card details
+   6. Submit the booking
+   7. Wait for a course-specific confirmation element
+   8. Return a clear success string ("BOOKING_CONFIRMED")
+
+- Include placeholders like:  
+   "⬅️ SELECTOR: update this for your course"
+
+- Include a helper function `handleQuirks(page)` that course integrators can edit.
+
+### 4. Create example_lakepark.ts
+Using the template:
+- Fill in realistic URLs
+- Use sample selectors
+- Set requiresCreditCard to false
+- Export `bookTeeTime_LAKEPARK`
+
+### 5. Create dispatcher.ts
+This file routes booking requests to the correct course automation flow.
+
+Export:
+
+async function runCourseBooking(courseName: string, page: Page, booking: BookingRequest)
+
+Inside:
+- Maintain a mapping object:
+   const courseMap = {
+     "Lake Park GC": bookTeeTime_LAKEPARK
+   };
+
+- If courseName is not implemented, throw:
+   `throw new Error("Course not supported yet: " + courseName);`
+
+### 6. Database integration references
+In the template, include example calls that assume I already have:
+
+import { getUserCredentialsForCourse, getUserCreditCard } from "../db/queries";
+
+These functions:
+- Retrieve username + password for the course
+- Retrieve stored credit card info (only if needed for that course)
+
+### 7. README.md
+Create a detailed README describing:
+
+- How EagleEye invokes Playwright when an SMS booking command is parsed
+- How to create a new course:
+   1. Duplicate course_template.ts
+   2. Update URLs
+   3. Update selectors
+   4. Add quirks if needed
+   5. Add it to dispatcher.ts
+   6. Add course entry + user credentials into DB
+
+- How to test a course integration using:
+   runCourseBooking("Lake Park GC", page, bookingRequest)
+
+- How this automation will later integrate with the scheduler (booking 7 days ahead)
+
+### 8. Follow best practices:
+- async/await everywhere
+- include try/catch with logs
+- centralize DOM selectors
+- reusable modular design
+- clear error messages for failed logins, missing selectors, or failed bookings
+- comments describing how to extend the system
+
+Please generate:
+- The full runnable code for every file listed
+- Any required import scaffolding
+- Explanations inside comments
+- Minimal but complete boilerplate so the system works when pasted into Replit
