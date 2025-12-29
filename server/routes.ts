@@ -6,6 +6,7 @@ import bcrypt from "bcrypt";
 import jwt from "jsonwebtoken";
 import twilio from "twilio";
 import { getTwilioAuthToken } from "./twilio";
+import { openBookingPage } from "./services/browserless/teeTimeBrowser";
 
 export async function registerRoutes(app: Express): Promise<Server> {
   
@@ -614,6 +615,46 @@ export async function registerRoutes(app: Express): Promise<Server> {
     } catch (error) {
       console.error('Golf API get course credentials error:', error);
       res.status(500).json({ ok: false, error: "Failed to fetch credentials" });
+    }
+  });
+
+  // Browserless automation - open golf course booking page with CAPTCHA handling
+  app.post("/api/automation/open-booking", requireApiKey, async (req, res) => {
+    try {
+      const { courseId, targetUrl } = req.body;
+
+      if (!courseId || !targetUrl) {
+        return res.status(400).json({
+          error: "Missing required fields: courseId, targetUrl"
+        });
+      }
+
+      console.log(`[${Date.now()}] [API] Opening booking for course: ${courseId}`);
+      
+      const result = await openBookingPage({
+        courseId,
+        targetUrl,
+      });
+
+      if (!result.success) {
+        return res.status(400).json({
+          error: result.error,
+          courseName: courseId
+        });
+      }
+
+      res.json({
+        success: true,
+        courseId,
+        pageTitle: result.pageTitle,
+        captchaDetected: result.captchaDetected,
+        captchaSolved: result.captchaSolved,
+        screenshots: result.screenshots,
+        message: "Booking page loaded and CAPTCHA handled. Ready for date/time selection."
+      });
+    } catch (error) {
+      console.error("Booking open error:", error);
+      res.status(500).json({ error: (error as Error).message });
     }
   });
 

@@ -5,6 +5,18 @@ Production-ready golf course booking management portal with PostgreSQL database 
 
 ## Recent Changes
 
+### December 29, 2025 - Browserless Automation Service Integration
+- ✅ Refactored Puppeteer + Browserless test code into reusable service module
+- ✅ Created `server/services/browserless/teeTimeBrowser.ts` with `openBookingPage()` function
+- ✅ Integrated into API routes: `POST /api/automation/open-booking` (API key protected)
+- ✅ Installed puppeteer-core dependency
+- ✅ Automatic screenshot capture (before/after CAPTCHA)
+- ✅ CAPTCHA detection and auto-solving preserved from original working code
+- ✅ Full timestamp logging for debugging
+- ✅ Structured return values for integration into main booking flow
+- ✅ Ready for Phase 2-5 extensions (date/time/players/submit)
+- **Documentation:** See `server/services/browserless/README.md` and `BROWSERLESS_INTEGRATION_TESTING.md`
+
 ### November 10, 2025 - Inbound SMS Tee Time Booking Feature
 - ✅ Implemented complete SMS booking workflow with natural language processing
 - ✅ Added database schema for `booking_intents` and `sms_messages` tables
