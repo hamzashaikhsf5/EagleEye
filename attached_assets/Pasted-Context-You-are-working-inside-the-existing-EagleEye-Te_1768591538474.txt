@@ -1,0 +1,150 @@
+Context
+You are working inside the existing EagleEye TeeTime Agent codebase.
+All integrations (Postgres, Twilio, JWT, API Key auth, Browserless service) already exist and are working as described below.
+
+Goal
+Complete two things:
+
+Test the Browserless integration against a real golf course booking site (Lake Park GC).
+
+Wire Twilio inbound SMS → parser → course lookup → booking metadata, so the system can identify the correct booking URL and structured booking details.
+
+1️⃣ Test Browserless Integration (Lake Park Golf Course)
+
+Task
+Implement and test Browserless automation against:
+
+https://lakeparkpp.ezlinksgolf.com/index.html#/preSearch
+
+
+Requirements
+
+Use the existing Browserless service abstraction (openBookingPage() or equivalent).
+
+Read BROWSERLESS_TOKEN from Replit Secrets.
+
+Add a temporary test endpoint:
+
+POST /api/automation/test-lakepark
+
+
+Behavior
+
+Launch a Browserless Puppeteer session
+
+Navigate to the Lake Park EZLinks booking page
+
+Wait for the page to fully load (network idle)
+
+Solve CAPTCHA if present (using existing CAPTCHA logic)
+
+Log:
+
+Page title
+
+Current URL
+
+Confirmation that booking UI elements are visible (date selector or tee time grid)
+
+Success Criteria
+
+Endpoint returns { success: true }
+
+Console logs confirm page load + CAPTCHA handling
+
+No hardcoded waits; use selectors / networkidle
+
+2️⃣ Integrate Twilio Webhook → Parser → Course + Booking Lookup
+
+Task
+Extend the existing inbound Twilio SMS flow so that after parsing intent, the system can:
+
+Identify the course
+
+Fetch the associated booking URL
+
+Normalize booking details (date, time, players)
+
+Implementation Steps
+
+A. Course URL Mapping
+
+Extend courses table (if not already present) with:
+
+booking_url TEXT NOT NULL
+aliases TEXT[] -- e.g. ["lake park", "lakepark", "lake park gc"]
+
+
+Insert Lake Park Golf Course:
+
+{
+  "name": "Lake Park Golf Course",
+  "booking_url": "https://lakeparkpp.ezlinksgolf.com/index.html#/preSearch",
+  "aliases": ["lake park", "lakepark", "lake park gc"]
+}
+
+B. SMS → Booking Intent Pipeline
+
+When Twilio webhook fires:
+
+POST /api/sms/inbound
+
+
+Flow should be:
+
+Inbound SMS
+→ NLP Parser (already built)
+→ Extract: courseName, date, time, players
+→ Match course via aliases (ILIKE or array overlap)
+→ Attach booking_url to booking payload
+→ Return structured booking object
+
+
+Expected Parsed Output
+
+{
+  "course": {
+    "id": "uuid",
+    "name": "Lake Park Golf Course",
+    "booking_url": "https://lakeparkpp.ezlinksgolf.com/index.html#/preSearch"
+  },
+  "booking": {
+    "date": "2026-01-18",
+    "time": "09:30",
+    "players": 2
+  }
+}
+
+C. Handoff Readiness (No Automation Yet)
+
+Do not build date/time selection yet
+
+Just confirm that:
+
+SMS → parser works
+
+Course → booking URL resolves
+
+Payload is ready to be passed into Browserless Phase 2
+
+Log the final booking payload clearly.
+
+✅ Deliverables
+
+/api/automation/test-lakepark endpoint
+
+Verified Browserless navigation to EZLinks
+
+Course alias matching working
+
+Structured booking object logged after SMS webhook
+
+No breaking changes to existing flows
+
+Important Constraints
+
+Reuse existing services/utilities wherever possible
+
+No hardcoded course logic (Lake Park should be data-driven)
+
+Follow existing auth + middleware patterns
