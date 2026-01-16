@@ -618,6 +618,55 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  // Test endpoint for Lake Park Golf Course via Browserless
+  app.post("/api/automation/test-lakepark", requireApiKey, async (req, res) => {
+    try {
+      const LAKEPARK_URL = "https://lakeparkpp.ezlinksgolf.com/index.html#/preSearch";
+      const LAKEPARK_COURSE_ID = "lakepark-test";
+
+      console.log(`[${Date.now()}] [API] Testing Browserless with Lake Park GC`);
+      console.log(`[${Date.now()}] Target URL: ${LAKEPARK_URL}`);
+      
+      const result = await openBookingPage({
+        courseId: LAKEPARK_COURSE_ID,
+        targetUrl: LAKEPARK_URL,
+      });
+
+      if (!result.success) {
+        console.error(`[${Date.now()}] Lake Park test failed: ${result.error}`);
+        return res.status(400).json({
+          success: false,
+          error: result.error,
+          courseName: "Lake Park Golf Course"
+        });
+      }
+
+      // Log detailed results
+      console.log(`[${Date.now()}] Lake Park test SUCCESS`);
+      console.log(`[${Date.now()}] Page title: ${result.pageTitle}`);
+      console.log(`[${Date.now()}] CAPTCHA detected: ${result.captchaDetected}`);
+      console.log(`[${Date.now()}] CAPTCHA solved: ${result.captchaSolved}`);
+      console.log(`[${Date.now()}] Screenshots:`, result.screenshots);
+
+      res.json({
+        success: true,
+        courseName: "Lake Park Golf Course",
+        pageTitle: result.pageTitle,
+        currentUrl: LAKEPARK_URL,
+        captchaDetected: result.captchaDetected,
+        captchaSolved: result.captchaSolved,
+        screenshots: result.screenshots,
+        message: "Lake Park booking page loaded successfully. CAPTCHA handled. Booking UI should be visible."
+      });
+    } catch (error) {
+      console.error(`[${Date.now()}] Lake Park test error:`, error);
+      res.status(500).json({ 
+        success: false,
+        error: (error as Error).message 
+      });
+    }
+  });
+
   // Browserless automation - open golf course booking page with CAPTCHA handling
   app.post("/api/automation/open-booking", requireApiKey, async (req, res) => {
     try {

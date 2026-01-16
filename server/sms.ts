@@ -217,12 +217,9 @@ export function registerSmsRoutes(app: Express) {
           }
         }, 'All booking fields collected - ready for queue');
 
-        // Create a booking record
-        const courses = await storage.getCourses();
-        const matchedCourse = courses.find(c => 
-          c.name.toLowerCase().includes(updatedCourse!.toLowerCase()) ||
-          updatedCourse!.toLowerCase().includes(c.name.toLowerCase())
-        );
+        // Create a booking record - use alias-based search
+        const matchedCourses = await storage.searchCoursesByName(updatedCourse!.toLowerCase());
+        const matchedCourse = matchedCourses[0]; // Take first match
 
         if (matchedCourse) {
           const booking = await storage.createBooking({
@@ -235,20 +232,55 @@ export function registerSmsRoutes(app: Express) {
             bookingRef: null
           });
           
+          // Log the structured booking payload (ready for Browserless automation)
+          const structuredBookingPayload = {
+            course: {
+              id: matchedCourse.id,
+              name: matchedCourse.name.trim(),
+              bookingUrl: matchedCourse.bookingSiteUrl || matchedCourse.siteUrl || null,
+              city: matchedCourse.city,
+              state: matchedCourse.state,
+              timezone: matchedCourse.timezone
+            },
+            booking: {
+              id: booking.id,
+              date: updatedDate,
+              time: updatedTime,
+              players: updatedPlayers
+            },
+            user: {
+              id: user.id,
+              email: user.email
+            },
+            intent: {
+              id: bookingIntent.id,
+              status: 'READY_FOR_BOOKING_QUEUE'
+            }
+          };
+
           smsLogger.info({
             bookingId: booking.id,
             userId: user.id,
             courseId: matchedCourse.id,
-            courseName: matchedCourse.name,
+            courseName: matchedCourse.name.trim(),
+            bookingUrl: matchedCourse.bookingSiteUrl || matchedCourse.siteUrl,
             date: updatedDate,
             time: updatedTime,
             players: updatedPlayers
           }, '✅ Booking created and queued successfully');
+
+          // Log full structured payload for automation handoff
+          console.log('='.repeat(60));
+          console.log('📋 STRUCTURED BOOKING PAYLOAD (Ready for Browserless)');
+          console.log('='.repeat(60));
+          console.log(JSON.stringify(structuredBookingPayload, null, 2));
+          console.log('='.repeat(60));
         } else {
+          const allCourses = await storage.getCourses();
           smsLogger.warn({
             intentId: bookingIntent.id,
             requestedCourse: updatedCourse,
-            availableCourses: courses.map(c => c.name)
+            availableCourses: allCourses.map(c => c.name.trim())
           }, 'Could not match course name to database');
         }
 

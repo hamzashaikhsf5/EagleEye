@@ -5,6 +5,14 @@ Production-ready golf course booking management portal with PostgreSQL database 
 
 ## Recent Changes
 
+### January 16, 2026 - SMS → Course Matching → Browserless Integration
+- ✅ Added `POST /api/automation/test-lakepark` endpoint for testing Browserless with Lake Park GC
+- ✅ Added aliases for Lake Park: "lake park", "lake park gc", "lake park golf"
+- ✅ Updated SMS flow to use alias-based course matching (`searchCoursesByName()`)
+- ✅ Structured booking payload logged after SMS processing with course.bookingUrl included
+- ✅ SMS → Parser → Course Lookup → Booking URL pipeline complete
+- ✅ Ready for Browserless automation handoff (payload includes all data needed)
+
 ### December 29, 2025 - Browserless Automation Service Integration
 - ✅ Refactored Puppeteer + Browserless test code into reusable service module
 - ✅ Created `server/services/browserless/teeTimeBrowser.ts` with `openBookingPage()` function
