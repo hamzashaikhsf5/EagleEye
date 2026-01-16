@@ -33,6 +33,7 @@ export interface IStorage {
   getAllBookings(): Promise<Array<Booking & { user: User; course: Course }>>;
   getBooking(id: number): Promise<Booking | undefined>;
   createBooking(booking: InsertBooking): Promise<Booking>;
+  updateBooking(id: number, updates: { status?: string; bookingRef?: string | null }): Promise<Booking | undefined>;
   getBookingStats(): Promise<{ weekly: number; monthly: number; allTime: number; successRate: number }>;
   
   // Message operations
@@ -195,6 +196,15 @@ export class DatabaseStorage implements IStorage {
       .values(booking)
       .returning();
     return newBooking;
+  }
+
+  async updateBooking(id: number, updates: { status?: string; bookingRef?: string | null }): Promise<Booking | undefined> {
+    const [updatedBooking] = await db
+      .update(bookings)
+      .set({ ...updates, updatedAt: new Date() })
+      .where(eq(bookings.id, id))
+      .returning();
+    return updatedBooking || undefined;
   }
 
   async getAllBookings(): Promise<Array<Booking & { user: User; course: Course }>> {

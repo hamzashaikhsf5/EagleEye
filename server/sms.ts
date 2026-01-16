@@ -3,6 +3,7 @@ import { storage } from "./storage";
 import { parseCourse, parseDate, parseTime, parsePlayers, formatDateForStorage, formatDateForDisplay, formatTimeForDisplay } from "./sms-parser";
 import { getTwilioClient } from "./twilio";
 import { smsLogger } from "./logger";
+import { openBookingPage } from "./services/browserless/teeTimeBrowser";
 
 /**
  * Normalize phone number to E.164 format
@@ -275,6 +276,63 @@ export function registerSmsRoutes(app: Express) {
           console.log('='.repeat(60));
           console.log(JSON.stringify(structuredBookingPayload, null, 2));
           console.log('='.repeat(60));
+
+          // Trigger Browserless automation asynchronously (don't block SMS response)
+          const bookingUrl = structuredBookingPayload.course.bookingUrl;
+          if (bookingUrl) {
+            // Run automation in background - don't await
+            (async () => {
+              try {
+                smsLogger.info({
+                  bookingId: booking.id,
+                  courseId: matchedCourse.id,
+                  courseName: matchedCourse.name.trim(),
+                  bookingUrl
+                }, '🚀 Starting Browserless automation for booking');
+
+                const automationResult = await openBookingPage({
+                  courseId: String(matchedCourse.id),
+                  targetUrl: bookingUrl
+                });
+
+                if (automationResult.success) {
+                  smsLogger.info({
+                    bookingId: booking.id,
+                    pageTitle: automationResult.pageTitle,
+                    captchaDetected: automationResult.captchaDetected,
+                    captchaSolved: automationResult.captchaSolved,
+                    screenshots: automationResult.screenshots
+                  }, '✅ Browserless automation completed successfully');
+
+                  // Update booking status to reflect automation progress
+                  await storage.updateBooking(booking.id, {
+                    status: 'processing'
+                  });
+                } else {
+                  smsLogger.error({
+                    bookingId: booking.id,
+                    error: automationResult.error
+                  }, '❌ Browserless automation failed');
+
+                  // Keep booking pending for manual review
+                  await storage.updateBooking(booking.id, {
+                    status: 'pending'
+                  });
+                }
+              } catch (automationError) {
+                smsLogger.error({
+                  bookingId: booking.id,
+                  error: automationError instanceof Error ? automationError.message : String(automationError)
+                }, '❌ Browserless automation error');
+              }
+            })();
+          } else {
+            smsLogger.warn({
+              bookingId: booking.id,
+              courseId: matchedCourse.id,
+              courseName: matchedCourse.name.trim()
+            }, '⚠️ No booking URL available for automation - skipping Browserless');
+          }
         } else {
           const allCourses = await storage.getCourses();
           smsLogger.warn({

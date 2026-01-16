@@ -10,8 +10,10 @@ Production-ready golf course booking management portal with PostgreSQL database 
 - ✅ Added aliases for Lake Park: "lake park", "lake park gc", "lake park golf"
 - ✅ Updated SMS flow to use alias-based course matching (`searchCoursesByName()`)
 - ✅ Structured booking payload logged after SMS processing with course.bookingUrl included
-- ✅ SMS → Parser → Course Lookup → Booking URL pipeline complete
-- ✅ Ready for Browserless automation handoff (payload includes all data needed)
+- ✅ **SMS → Browserless automation now connected**: When SMS booking is complete, `openBookingPage()` is triggered automatically
+- ✅ Automation runs asynchronously (doesn't block SMS response)
+- ✅ Booking status updates to "processing" on automation success
+- ✅ Added `updateBooking()` method to storage interface
 
 ### December 29, 2025 - Browserless Automation Service Integration
 - ✅ Refactored Puppeteer + Browserless test code into reusable service module
