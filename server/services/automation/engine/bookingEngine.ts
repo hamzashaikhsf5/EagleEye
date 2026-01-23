@@ -1,0 +1,369 @@
+import puppeteer, { Browser, Page } from 'puppeteer-core';
+import path from 'path';
+import fs from 'fs';
+import {
+  BookingRequest,
+  BookingResult,
+  BookingStep,
+  CourseRules,
+  EngineOptions,
+  RuntimeVariables,
+  StepResult
+} from './types';
+import { courseRegistry } from './registry';
+
+const BROWSERLESS_URL = process.env.BROWSERLESS_URL || 'wss://production-sfo.browserless.io';
+const BROWSERLESS_TOKEN = process.env.BROWSERLESS_TOKEN;
+
+const DEFAULT_OPTIONS: EngineOptions = {
+  headless: true,
+  timeout: 30000,
+  screenshotOnError: true,
+  screenshotDir: '/tmp/automation-screenshots',
+  retryCount: 2,
+  retryDelay: 1000,
+  debugMode: false
+};
+
+function interpolateValue(value: string, variables: RuntimeVariables): string {
+  return value.replace(/\{\{(\w+)\}\}/g, (_, key) => {
+    const val = variables[key];
+    return val !== undefined ? String(val) : `{{${key}}}`;
+  });
+}
+
+async function executeStep(
+  page: Page,
+  step: BookingStep,
+  variables: RuntimeVariables,
+  options: EngineOptions
+): Promise<StepResult> {
+  const startTime = Date.now();
+  const result: StepResult = {
+    step: 0,
+    action: step.action,
+    selector: step.selector,
+    success: false,
+    duration: 0
+  };
+
+  try {
+    const timeout = step.timeout || options.timeout || 30000;
+
+    switch (step.action) {
+      case 'goto':
+        const url = interpolateValue(step.url!, variables);
+        await page.goto(url, { waitUntil: 'networkidle2', timeout });
+        break;
+
+      case 'waitFor':
+        await page.waitForSelector(step.selector!, { timeout });
+        break;
+
+      case 'click':
+        await page.waitForSelector(step.selector!, { timeout });
+        await page.click(step.selector!);
+        break;
+
+      case 'fill':
+        const value = interpolateValue(step.value!, variables);
+        await page.waitForSelector(step.selector!, { timeout });
+        await page.click(step.selector!, { clickCount: 3 });
+        await page.type(step.selector!, value);
+        break;
+
+      case 'select':
+        const selectValue = interpolateValue(step.value!, variables);
+        await page.waitForSelector(step.selector!, { timeout });
+        await page.select(step.selector!, selectValue);
+        break;
+
+      case 'scroll':
+        await page.evaluate((sel) => {
+          const element = document.querySelector(sel);
+          if (element) element.scrollIntoView({ behavior: 'smooth' });
+        }, step.selector || 'body');
+        break;
+
+      case 'hover':
+        await page.waitForSelector(step.selector!, { timeout });
+        await page.hover(step.selector!);
+        break;
+
+      case 'waitForNavigation':
+        await page.waitForNavigation({ waitUntil: 'networkidle2', timeout });
+        break;
+
+      case 'screenshot':
+        const screenshotPath = path.join(
+          options.screenshotDir || '/tmp',
+          `${step.value || 'screenshot'}-${Date.now()}.png`
+        );
+        await page.screenshot({ path: screenshotPath, fullPage: true });
+        result.screenshot = screenshotPath;
+        break;
+
+      case 'handleCaptcha':
+        const captchaFrame = await page.$('iframe[src*="captcha"], iframe[src*="recaptcha"]');
+        if (captchaFrame) {
+          console.log(`[${Date.now()}] CAPTCHA detected - waiting for auto-solve...`);
+          await new Promise(r => setTimeout(r, 8000));
+          // Check if CAPTCHA is still present after wait
+          const stillHasCaptcha = await page.$('iframe[src*="captcha"], iframe[src*="recaptcha"]');
+          if (stillHasCaptcha) {
+            console.log(`[${Date.now()}] CAPTCHA may still be present - continuing anyway`);
+          } else {
+            console.log(`[${Date.now()}] CAPTCHA appears to be solved`);
+          }
+        }
+        break;
+
+      case 'selectDate':
+        console.log(`[${Date.now()}] Selecting date: ${variables.BOOKING_DATE}`);
+        if (step.selector) {
+          await page.waitForSelector(step.selector, { timeout });
+          // Try multiple date input methods
+          try {
+            // Method 1: Direct input for date fields
+            await page.click(step.selector, { clickCount: 3 });
+            await page.type(step.selector, String(variables.BOOKING_DATE));
+          } catch {
+            // Method 2: Try clicking and using keyboard
+            await page.click(step.selector);
+            await page.keyboard.type(String(variables.BOOKING_DATE));
+          }
+        }
+        break;
+
+      case 'selectTeeTime':
+        console.log(`[${Date.now()}] Selecting tee time: ${variables.BOOKING_TIME} with strategy: ${step.strategy || 'firstAvailable'}`);
+        if (step.selector) {
+          await page.waitForSelector(step.selector, { timeout });
+        }
+        // Find and click matching time slot based on strategy
+        const timeSlots = await page.$$('.tee-time, .time-slot, [data-time], .available-time');
+        if (timeSlots.length > 0) {
+          const targetTime = String(variables.BOOKING_TIME);
+          let clicked = false;
+          
+          for (const slot of timeSlots) {
+            const text = await slot.evaluate(el => el.textContent || '');
+            if (step.strategy === 'exactTime' && text.includes(targetTime)) {
+              await slot.click();
+              clicked = true;
+              console.log(`[${Date.now()}] Clicked exact time slot: ${text}`);
+              break;
+            } else if (step.strategy === 'firstAvailable' || !step.strategy) {
+              await slot.click();
+              clicked = true;
+              console.log(`[${Date.now()}] Clicked first available time slot: ${text}`);
+              break;
+            }
+          }
+          
+          if (!clicked && step.strategy !== 'exactTime') {
+            // Fallback: click first time slot
+            await timeSlots[0].click();
+            console.log(`[${Date.now()}] Clicked fallback time slot`);
+          }
+        }
+        break;
+
+      case 'selectPlayers':
+        console.log(`[${Date.now()}] Selecting players: ${variables.BOOKING_PLAYERS}`);
+        if (step.selector) {
+          await page.waitForSelector(step.selector, { timeout });
+          const playerCount = String(variables.BOOKING_PLAYERS);
+          
+          // Try select dropdown first
+          try {
+            await page.select(step.selector, playerCount);
+          } catch {
+            // Fallback: try input field
+            try {
+              await page.click(step.selector, { clickCount: 3 });
+              await page.type(step.selector, playerCount);
+            } catch {
+              // Last resort: try finding buttons/options
+              const playerOptions = await page.$$(`[data-players="${playerCount}"], option[value="${playerCount}"]`);
+              if (playerOptions.length > 0) {
+                await playerOptions[0].click();
+              }
+            }
+          }
+        }
+        break;
+
+      case 'submitBooking':
+        if (step.selector) {
+          await page.waitForSelector(step.selector, { timeout });
+          await page.click(step.selector);
+          // Wait for navigation or response after submit
+          await new Promise(r => setTimeout(r, 2000));
+        }
+        break;
+
+      case 'login':
+        console.log(`[${Date.now()}] Login step - credentials should be filled in subsequent fill steps`);
+        // Login is typically handled by a sequence of fill steps for email/password
+        // This step serves as a marker/grouping
+        break;
+
+      default:
+        throw new Error(`Unknown action type: ${step.action}`);
+    }
+
+    if (step.waitAfter) {
+      await new Promise(r => setTimeout(r, step.waitAfter));
+    }
+
+    result.success = true;
+  } catch (error) {
+    result.success = step.optional === true;
+    result.error = (error as Error).message;
+
+    if (options.screenshotOnError && !step.optional) {
+      try {
+        const errorScreenshotPath = path.join(
+          options.screenshotDir || '/tmp',
+          `error-${step.action}-${Date.now()}.png`
+        );
+        await page.screenshot({ path: errorScreenshotPath });
+        result.screenshot = errorScreenshotPath;
+      } catch (e) {
+        console.warn(`Failed to capture error screenshot: ${(e as Error).message}`);
+      }
+    }
+  }
+
+  result.duration = Date.now() - startTime;
+  return result;
+}
+
+export async function bookTeeTime(
+  request: BookingRequest,
+  options: Partial<EngineOptions> = {}
+): Promise<BookingResult> {
+  const startTime = Date.now();
+  const opts: EngineOptions = { ...DEFAULT_OPTIONS, ...options };
+
+  const result: BookingResult = {
+    success: false,
+    courseId: request.courseId,
+    screenshots: {},
+    stepResults: [],
+    duration: 0
+  };
+
+  if (!fs.existsSync(opts.screenshotDir!)) {
+    fs.mkdirSync(opts.screenshotDir!, { recursive: true });
+  }
+
+  const rules = courseRegistry.get(request.courseId);
+  if (!rules) {
+    result.error = `No adapter registered for course: ${request.courseId}`;
+    result.duration = Date.now() - startTime;
+    return result;
+  }
+
+  const variables: RuntimeVariables = {
+    BOOKING_DATE: request.bookingDetails.date,
+    BOOKING_TIME: request.bookingDetails.time,
+    BOOKING_PLAYERS: request.bookingDetails.players,
+    USER_EMAIL: request.userCredentials?.email,
+    USER_PASSWORD: request.userCredentials?.password,
+    CARD_NUMBER: request.paymentDetails?.cardNumber,
+    CARD_EXPIRY: request.paymentDetails?.expiry,
+    CARD_CVV: request.paymentDetails?.cvv,
+    CARD_NAME: request.paymentDetails?.name,
+    CARD_ZIP: request.paymentDetails?.zip
+  };
+
+  let browser: Browser | undefined;
+  let page: Page | undefined;
+
+  try {
+    console.log(`[${Date.now()}] [BookingEngine] Starting booking for course: ${rules.courseName}`);
+    console.log(`[${Date.now()}] [BookingEngine] Date: ${request.bookingDetails.date}, Time: ${request.bookingDetails.time}, Players: ${request.bookingDetails.players}`);
+
+    const browserWSEndpoint = `${BROWSERLESS_URL}/stealth?token=${BROWSERLESS_TOKEN}`;
+    browser = await puppeteer.connect({ browserWSEndpoint });
+    console.log(`[${Date.now()}] [BookingEngine] Connected to Browserless`);
+
+    page = await browser.newPage();
+    await page.setViewport({ width: 1280, height: 720 });
+
+    const beforeScreenshot = path.join(opts.screenshotDir!, `before-${request.courseId}-${Date.now()}.png`);
+
+    for (let i = 0; i < rules.steps.length; i++) {
+      const step = rules.steps[i];
+      console.log(`[${Date.now()}] [BookingEngine] Step ${i + 1}/${rules.steps.length}: ${step.action} ${step.description || step.selector || ''}`);
+
+      const stepResult = await executeStep(page, step, variables, opts);
+      stepResult.step = i + 1;
+      result.stepResults.push(stepResult);
+
+      if (!stepResult.success && !step.optional) {
+        result.error = `Step ${i + 1} (${step.action}) failed: ${stepResult.error}`;
+        result.failureReason = step.description || step.action;
+        break;
+      }
+
+      if (i === 0) {
+        await page.screenshot({ path: beforeScreenshot, fullPage: true });
+        result.screenshots.beforeBooking = beforeScreenshot;
+      }
+    }
+
+    const pageContent = await page.content();
+    const successFound = rules.successSignals.some(signal => 
+      pageContent.toLowerCase().includes(signal.toLowerCase())
+    );
+    const failureFound = rules.failureSignals.some(signal => 
+      pageContent.toLowerCase().includes(signal.toLowerCase())
+    );
+
+    if (successFound && !failureFound) {
+      result.success = true;
+      result.bookedDate = request.bookingDetails.date;
+      result.bookedTime = request.bookingDetails.time;
+      result.players = request.bookingDetails.players;
+      console.log(`[${Date.now()}] [BookingEngine] Booking SUCCESS!`);
+    } else if (failureFound) {
+      const matchedSignal = rules.failureSignals.find(signal => 
+        pageContent.toLowerCase().includes(signal.toLowerCase())
+      );
+      result.failureReason = matchedSignal || 'Unknown failure';
+      console.log(`[${Date.now()}] [BookingEngine] Booking FAILED: ${result.failureReason}`);
+    }
+
+    const afterScreenshot = path.join(opts.screenshotDir!, `after-${request.courseId}-${Date.now()}.png`);
+    await page.screenshot({ path: afterScreenshot, fullPage: true });
+    result.screenshots.afterBooking = afterScreenshot;
+
+  } catch (error) {
+    result.error = (error as Error).message;
+    console.error(`[${Date.now()}] [BookingEngine] Error: ${result.error}`);
+
+    if (page && opts.screenshotOnError) {
+      try {
+        const errorScreenshot = path.join(opts.screenshotDir!, `error-${request.courseId}-${Date.now()}.png`);
+        await page.screenshot({ path: errorScreenshot });
+        result.screenshots.error = errorScreenshot;
+      } catch (e) {
+        console.warn(`Failed to capture error screenshot`);
+      }
+    }
+  } finally {
+    if (browser) {
+      await browser.close();
+    }
+  }
+
+  result.duration = Date.now() - startTime;
+  console.log(`[${Date.now()}] [BookingEngine] Completed in ${result.duration}ms`);
+
+  return result;
+}
+
+export { courseRegistry };

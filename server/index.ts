@@ -6,6 +6,7 @@ import { registerAdminRoutes } from "./admin";
 import { registerSmsRoutes } from "./sms";
 import { setupVite, serveStatic, log } from "./vite";
 import { seedDatabase } from "./seed";
+import { initializeAdapters } from "./services/automation";
 
 const app = express();
 
@@ -100,6 +101,9 @@ app.use((req, res, next) => {
 
   // Seed the database with default data
   await seedDatabase();
+
+  // Initialize automation adapters
+  initializeAdapters();
 
   // Verify Twilio configuration at startup (warn if auth token missing)
   try {

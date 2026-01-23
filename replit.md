@@ -5,6 +5,21 @@ Production-ready golf course booking management portal with PostgreSQL database 
 
 ## Recent Changes
 
+### January 23, 2026 - Scalable Automation Framework
+- ✅ Built complete Puppeteer Recorder → Browserless automation framework
+- ✅ Central Booking Engine (`server/services/automation/engine/bookingEngine.ts`)
+- ✅ Course Adapter Registry for scalable course management
+- ✅ Rule Schema with standardized step definitions
+- ✅ Puppeteer Recorder Parser for converting Chrome DevTools recordings
+- ✅ Sensitive data sanitization (replaces credentials with placeholders)
+- ✅ Lake Park GC adapter created as first example
+- ✅ SMS flow integrated with new booking engine (with legacy fallback)
+- **New API Endpoints:**
+  - `GET /api/automation/adapters` - List all registered course adapters
+  - `GET /api/automation/adapters/:courseId` - Get specific adapter details
+  - `POST /api/automation/book` - Execute booking via automation engine
+  - `POST /api/automation/adapters/parse` - Parse and register Puppeteer recording
+
 ### January 16, 2026 - SMS → Course Matching → Browserless Integration
 - ✅ Added `POST /api/automation/test-lakepark` endpoint for testing Browserless with Lake Park GC
 - ✅ Added aliases for Lake Park: "lake park", "lake park gc", "lake park golf"

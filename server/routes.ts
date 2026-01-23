@@ -7,6 +7,7 @@ import jwt from "jsonwebtoken";
 import twilio from "twilio";
 import { getTwilioAuthToken } from "./twilio";
 import { openBookingPage } from "./services/browserless/teeTimeBrowser";
+import { bookTeeTime, courseRegistry, parseRecorderScript, validateNoSensitiveData, getRegisteredCourses } from "./services/automation";
 
 export async function registerRoutes(app: Express): Promise<Server> {
   
@@ -757,6 +758,139 @@ export async function registerRoutes(app: Express): Promise<Server> {
       // Return 200 to Twilio even on error to prevent retries
       res.type('text/xml');
       res.send('<?xml version="1.0" encoding="UTF-8"?><Response></Response>');
+    }
+  });
+
+  // ===== AUTOMATION FRAMEWORK ROUTES =====
+
+  // List all registered course adapters
+  app.get("/api/automation/adapters", requireApiKey, (req, res) => {
+    const adapters = getRegisteredCourses();
+    res.json({
+      success: true,
+      count: adapters.length,
+      adapters
+    });
+  });
+
+  // Get specific adapter details
+  app.get("/api/automation/adapters/:courseId", requireApiKey, (req, res) => {
+    const { courseId } = req.params;
+    const rules = courseRegistry.get(courseId);
+    
+    if (!rules) {
+      return res.status(404).json({
+        success: false,
+        error: `No adapter found for course: ${courseId}`
+      });
+    }
+    
+    res.json({
+      success: true,
+      rules
+    });
+  });
+
+  // Execute booking via the automation engine
+  app.post("/api/automation/book", requireApiKey, async (req, res) => {
+    try {
+      const { courseId, date, time, players, userCredentials, paymentDetails } = req.body;
+
+      if (!courseId || !date || !time || !players) {
+        return res.status(400).json({
+          success: false,
+          error: "Missing required fields: courseId, date, time, players"
+        });
+      }
+
+      console.log(`[${Date.now()}] [API] Booking request: ${courseId} on ${date} at ${time} for ${players} players`);
+
+      const result = await bookTeeTime({
+        courseId,
+        bookingDetails: { date, time, players },
+        userCredentials,
+        paymentDetails
+      });
+
+      if (result.success) {
+        res.json({
+          success: true,
+          message: "Booking completed successfully",
+          result
+        });
+      } else {
+        res.status(400).json({
+          success: false,
+          error: result.error || result.failureReason,
+          result
+        });
+      }
+    } catch (error) {
+      console.error(`[${Date.now()}] [API] Booking error:`, error);
+      res.status(500).json({
+        success: false,
+        error: (error as Error).message
+      });
+    }
+  });
+
+  // Parse and register a new Puppeteer Recorder script
+  app.post("/api/automation/adapters/parse", requireApiKey, async (req, res) => {
+    try {
+      const { script, courseId, courseName, bookingUrl, provider } = req.body;
+
+      if (!script || !courseId || !courseName || !bookingUrl) {
+        return res.status(400).json({
+          success: false,
+          error: "Missing required fields: script, courseId, courseName, bookingUrl"
+        });
+      }
+
+      console.log(`[${Date.now()}] [API] Parsing recorder script for: ${courseName}`);
+
+      const { rules, warnings } = parseRecorderScript(
+        script,
+        courseId,
+        courseName,
+        bookingUrl,
+        provider || 'unknown'
+      );
+
+      const validation = validateNoSensitiveData(rules);
+      if (!validation.clean) {
+        return res.status(400).json({
+          success: false,
+          error: "Script contains sensitive data",
+          issues: validation.issues
+        });
+      }
+
+      const registryValidation = courseRegistry.validate(rules);
+      if (!registryValidation.valid) {
+        return res.status(400).json({
+          success: false,
+          error: "Invalid rule schema",
+          issues: registryValidation.errors
+        });
+      }
+
+      courseRegistry.register(rules);
+
+      res.json({
+        success: true,
+        message: `Adapter registered for ${courseName}`,
+        courseId: rules.courseId,
+        stepsCount: rules.steps.length,
+        requiredVariables: rules.requiredVariables,
+        warnings,
+        capabilities: rules.capabilities
+      });
+    } catch (error) {
+      console.error(`[${Date.now()}] [API] Parse error:`, error);
+      res.status(500).json({
+        success: false,
+        error: (error as Error).message
+      });
     }
   });
 

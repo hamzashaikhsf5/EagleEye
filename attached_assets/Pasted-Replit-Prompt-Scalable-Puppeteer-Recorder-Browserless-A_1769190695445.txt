@@ -1,0 +1,221 @@
+Replit Prompt: Scalable Puppeteer Recorder → Browserless Automation Framework
+
+Context
+This Replit project is a tee time automation platform built on Browserless + Puppeteer.
+I will be uploading one or more Puppeteer .js files exported from Chrome DevTools / Google Recorder, each representing a recorded tee-time booking workflow for a specific golf course or booking provider.
+
+These files will be uploaded over time, not all at once.
+
+Your Role
+
+Act as an automation framework builder, not a one-off script rewriter.
+
+Your job is to:
+
+Ingest any number of uploaded Puppeteer Recorder .js files
+
+Normalize them into a shared abstraction
+
+Extract repeatable booking rules
+
+Register each workflow as a configurable “course adapter”
+
+Core Objective
+
+Create a scalable system where:
+
+Each uploaded .js file becomes:
+
+A course-specific rule definition
+
+Not a hard-coded replay script
+
+The booking engine stays generic
+
+Adding a new golf course requires:
+
+Uploading a new Recorder file
+
+Minimal or zero changes to core logic
+
+Architecture Requirements
+1️⃣ Central Booking Engine (Generic)
+
+Create a shared engine responsible for:
+
+Browser/session lifecycle
+
+Navigation & retries
+
+Timeouts & error handling
+
+Placeholder injection
+
+Success/failure reporting
+
+Example:
+
+bookTeeTime({
+  courseId,
+  bookingDetails,
+  userCredentials,
+  paymentDetails
+})
+
+2️⃣ Course Adapters (Per Uploaded File)
+
+For each Puppeteer Recorder .js file:
+
+Extract and convert it into:
+
+A structured rule object
+
+Or a small adapter module
+
+Example:
+
+courses/
+  ├── courseA.rules.js
+  ├── courseB.rules.js
+  └── courseC.rules.js
+
+
+Each adapter defines:
+
+Step sequence
+
+Selectors
+
+Interaction types
+
+Page transitions
+
+Completion criteria
+
+3️⃣ Rule Schema (Mandatory)
+
+Define a standard schema that all extracted rules must conform to, e.g.:
+
+{
+  courseId: "torrey-pines",
+  steps: [
+    { action: "goto", url: "..." },
+    { action: "waitFor", selector: "..." },
+    { action: "click", selector: "..." },
+    { action: "fill", selector: "...", value: "{{USER_EMAIL}}" },
+    { action: "selectTeeTime", strategy: "firstAvailable" }
+  ],
+  successSignal: "...",
+  failureSignals: ["sold out", "error"]
+}
+
+
+The Puppeteer Recorder file is input, not the final output.
+
+🔐 Security & Data Rules (Non-Negotiable)
+
+🚨 The system must never store or replay real user data.
+
+For all uploaded .js files:
+
+Strip all credentials, payment info, and autofilled values
+
+Replace them with named placeholders, e.g.:
+
+{{USER_EMAIL}}
+
+{{USER_PASSWORD}}
+
+{{CARD_NUMBER}}
+
+{{CARD_EXPIRY}}
+
+{{CARD_CVV}}
+
+All sensitive values will be:
+
+Injected at runtime
+
+Provided by the backend API
+
+Never written to disk or logs
+
+Recorder File Handling Rules
+
+When parsing a Recorder .js file:
+
+Treat it as a behavior trace
+
+Do NOT:
+
+Preserve hardcoded values
+
+Preserve cookies
+
+Preserve localStorage/sessionStorage usage
+
+Convert:
+
+Fixed waits → intelligent waits
+
+Brittle selectors → resilient selectors where possible
+
+Annotate:
+
+Fragile selectors
+
+Course-specific quirks
+
+Assumptions (e.g. login required vs guest checkout)
+
+Extensibility Requirements
+
+The system must support:
+
+Adding unlimited new .js files over time
+
+Multiple booking strategies:
+
+First available
+
+Time window
+
+Specific tee time
+
+Course capability flags:
+
+supportsLogin: true,
+supportsGuestCheckout: false,
+requiresPaymentUpfront: true
+
+Expected Output When a New File Is Uploaded
+
+For each uploaded Puppeteer file, generate:
+
+A normalized rule / adapter file
+
+Validation that no sensitive data exists
+
+A list of required runtime variables
+
+Notes on fragility or edge cases
+
+Registration of the adapter with the booking engine
+
+Do NOT
+
+Do NOT assume only one file exists
+
+Do NOT couple logic to a single course
+
+Do NOT bypass captchas unless explicitly told
+
+Do NOT store secrets or sessions
+
+Do NOT require manual refactoring for each new course
+
+Final Instruction
+
+Treat every Puppeteer Recorder .js file as training data for a scalable automation framework — not as a script to replay verbatim.
+
+Begin by building the abstraction layer first, then adapt uploaded recordings into it.
