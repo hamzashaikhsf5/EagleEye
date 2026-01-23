@@ -62,7 +62,27 @@ async function executeStep(
 
       case 'click':
         await page.waitForSelector(step.selector!, { timeout });
-        await page.click(step.selector!);
+        // If step has a value, try to click element containing that text (useful for calendar days)
+        if (step.value) {
+          const interpolatedValue = interpolateValue(step.value, variables);
+          const elements = await page.$$(step.selector!);
+          let clicked = false;
+          for (const el of elements) {
+            const text = await el.evaluate(node => node.textContent?.trim() || '');
+            if (text === interpolatedValue || text.includes(interpolatedValue)) {
+              await el.click();
+              clicked = true;
+              console.log(`[${Date.now()}] Clicked element with text: ${text}`);
+              break;
+            }
+          }
+          if (!clicked) {
+            // Fallback: click first matching element
+            await page.click(step.selector!);
+          }
+        } else {
+          await page.click(step.selector!);
+        }
         break;
 
       case 'fill':
@@ -137,34 +157,44 @@ async function executeStep(
 
       case 'selectTeeTime':
         console.log(`[${Date.now()}] Selecting tee time: ${variables.BOOKING_TIME} with strategy: ${step.strategy || 'firstAvailable'}`);
-        if (step.selector) {
+        
+        // If selector is provided and strategy is firstAvailable, just click the selector directly
+        if (step.selector && (step.strategy === 'firstAvailable' || !step.strategy)) {
           await page.waitForSelector(step.selector, { timeout });
-        }
-        // Find and click matching time slot based on strategy
-        const timeSlots = await page.$$('.tee-time, .time-slot, [data-time], .available-time');
-        if (timeSlots.length > 0) {
-          const targetTime = String(variables.BOOKING_TIME);
-          let clicked = false;
+          await page.click(step.selector);
+          console.log(`[${Date.now()}] Clicked tee time via provided selector: ${step.selector}`);
+        } else if (step.selector) {
+          // For other strategies, use the selector to find available time slots
+          await page.waitForSelector(step.selector, { timeout });
+          const timeSlots = await page.$$(step.selector);
           
-          for (const slot of timeSlots) {
-            const text = await slot.evaluate(el => el.textContent || '');
-            if (step.strategy === 'exactTime' && text.includes(targetTime)) {
-              await slot.click();
-              clicked = true;
-              console.log(`[${Date.now()}] Clicked exact time slot: ${text}`);
-              break;
-            } else if (step.strategy === 'firstAvailable' || !step.strategy) {
-              await slot.click();
-              clicked = true;
-              console.log(`[${Date.now()}] Clicked first available time slot: ${text}`);
-              break;
+          if (timeSlots.length > 0) {
+            const targetTime = String(variables.BOOKING_TIME);
+            let clicked = false;
+            
+            for (const slot of timeSlots) {
+              const text = await slot.evaluate(el => el.textContent || '');
+              if (step.strategy === 'exactTime' && text.includes(targetTime)) {
+                await slot.click();
+                clicked = true;
+                console.log(`[${Date.now()}] Clicked exact time slot: ${text}`);
+                break;
+              }
+            }
+            
+            if (!clicked) {
+              // Fallback: click first time slot
+              await timeSlots[0].click();
+              console.log(`[${Date.now()}] Clicked first available time slot`);
             }
           }
-          
-          if (!clicked && step.strategy !== 'exactTime') {
-            // Fallback: click first time slot
+        } else {
+          // No selector provided, try generic selectors
+          const genericSelectors = '.tee-time, .time-slot, [data-time], .available-time, li button';
+          const timeSlots = await page.$$(genericSelectors);
+          if (timeSlots.length > 0) {
             await timeSlots[0].click();
-            console.log(`[${Date.now()}] Clicked fallback time slot`);
+            console.log(`[${Date.now()}] Clicked first generic time slot`);
           }
         }
         break;
@@ -174,20 +204,30 @@ async function executeStep(
         if (step.selector) {
           await page.waitForSelector(step.selector, { timeout });
           const playerCount = String(variables.BOOKING_PLAYERS);
+          // EZLinks uses 'string:X' format for player count
+          const ezLinksFormat = `string:${playerCount}`;
           
           // Try select dropdown first
           try {
-            await page.select(step.selector, playerCount);
+            await page.select(step.selector, ezLinksFormat);
+            console.log(`[${Date.now()}] Selected players via dropdown (EZLinks format)`);
           } catch {
-            // Fallback: try input field
             try {
-              await page.click(step.selector, { clickCount: 3 });
-              await page.type(step.selector, playerCount);
+              await page.select(step.selector, playerCount);
+              console.log(`[${Date.now()}] Selected players via dropdown (standard)`);
             } catch {
-              // Last resort: try finding buttons/options
-              const playerOptions = await page.$$(`[data-players="${playerCount}"], option[value="${playerCount}"]`);
-              if (playerOptions.length > 0) {
-                await playerOptions[0].click();
+              // Fallback: try input field (clear and type)
+              try {
+                await page.click(step.selector, { clickCount: 3 });
+                await page.type(step.selector, ezLinksFormat);
+                console.log(`[${Date.now()}] Typed players into input field`);
+              } catch {
+                // Last resort: try finding buttons/options
+                const playerOptions = await page.$$(`[data-players="${playerCount}"], option[value="${playerCount}"], option[value="${ezLinksFormat}"]`);
+                if (playerOptions.length > 0) {
+                  await playerOptions[0].click();
+                  console.log(`[${Date.now()}] Clicked player option`);
+                }
               }
             }
           }
@@ -205,8 +245,18 @@ async function executeStep(
 
       case 'login':
         console.log(`[${Date.now()}] Login step - credentials should be filled in subsequent fill steps`);
-        // Login is typically handled by a sequence of fill steps for email/password
-        // This step serves as a marker/grouping
+        break;
+
+      case 'wait':
+        const waitTime = step.timeout || 1000;
+        console.log(`[${Date.now()}] Waiting for ${waitTime}ms`);
+        await new Promise(r => setTimeout(r, waitTime));
+        break;
+
+      case 'keyPress':
+        const key = step.key || 'Enter';
+        console.log(`[${Date.now()}] Pressing key: ${key}`);
+        await page.keyboard.press(key as any);
         break;
 
       default:
@@ -266,12 +316,20 @@ export async function bookTeeTime(
     return result;
   }
 
+  const dateParts = request.bookingDetails.date.split('-');
+  const bookingMonth = dateParts.length >= 2 ? dateParts[1] : '';
+  const bookingDay = dateParts.length >= 3 ? dateParts[2] : '';
+  
   const variables: RuntimeVariables = {
     BOOKING_DATE: request.bookingDetails.date,
+    BOOKING_MONTH: bookingMonth,
+    BOOKING_DAY: bookingDay,
     BOOKING_TIME: request.bookingDetails.time,
     BOOKING_PLAYERS: request.bookingDetails.players,
     USER_EMAIL: request.userCredentials?.email,
     USER_PASSWORD: request.userCredentials?.password,
+    COURSE_USERNAME: request.courseCredentials?.username,
+    COURSE_PASSWORD: request.courseCredentials?.password,
     CARD_NUMBER: request.paymentDetails?.cardNumber,
     CARD_EXPIRY: request.paymentDetails?.expiry,
     CARD_CVV: request.paymentDetails?.cvv,

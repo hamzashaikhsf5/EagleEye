@@ -295,11 +295,18 @@ export function registerSmsRoutes(app: Express) {
             // Use new booking engine with registered adapter
             (async () => {
               try {
+                // Load credentials from database for this user/course combination
+                // Note: passwordEncrypted is used directly; for AES-GCM encrypted passwords,
+                // implement decryption using passwordCiphertext, passwordIv, passwordTag
+                const userCredentials = await storage.getCredentials(user.id);
+                const credentials = userCredentials.find(c => c.courseId === matchedCourse.id);
+                
                 smsLogger.info({
                   bookingId: booking.id,
                   courseId: matchedCourse.id,
                   adapterId: registeredAdapter,
-                  courseName: matchedCourse.name.trim()
+                  courseName: matchedCourse.name.trim(),
+                  hasCredentials: !!credentials
                 }, '🚀 Starting automation via BookingEngine');
 
                 const engineResult = await bookTeeTime({
@@ -308,7 +315,11 @@ export function registerSmsRoutes(app: Express) {
                     date: updatedDate!,
                     time: updatedTime!,
                     players: updatedPlayers!
-                  }
+                  },
+                  courseCredentials: credentials ? {
+                    username: credentials.username,
+                    password: credentials.passwordEncrypted || ''
+                  } : undefined
                 });
 
                 if (engineResult.success) {

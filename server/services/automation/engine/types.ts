@@ -1,6 +1,7 @@
 export type ActionType = 
   | 'goto'
   | 'waitFor'
+  | 'wait'
   | 'click'
   | 'fill'
   | 'select'
@@ -13,7 +14,8 @@ export type ActionType =
   | 'selectPlayers'
   | 'submitBooking'
   | 'login'
-  | 'handleCaptcha';
+  | 'handleCaptcha'
+  | 'keyPress';
 
 export type TeeTimeStrategy = 
   | 'firstAvailable'
@@ -27,6 +29,7 @@ export interface BookingStep {
   selector?: string;
   url?: string;
   value?: string;
+  key?: string;
   timeout?: number;
   optional?: boolean;
   description?: string;
@@ -72,6 +75,10 @@ export interface RuntimeVariables {
   BOOKING_DATE?: string;
   BOOKING_TIME?: string;
   BOOKING_PLAYERS?: number;
+  BOOKING_MONTH?: string;
+  BOOKING_DAY?: string;
+  COURSE_USERNAME?: string;
+  COURSE_PASSWORD?: string;
   [key: string]: string | number | undefined;
 }
 
@@ -84,6 +91,10 @@ export interface BookingRequest {
   };
   userCredentials?: {
     email: string;
+    password: string;
+  };
+  courseCredentials?: {
+    username: string;
     password: string;
   };
   paymentDetails?: {

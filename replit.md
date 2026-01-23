@@ -5,15 +5,23 @@ Production-ready golf course booking management portal with PostgreSQL database 
 
 ## Recent Changes
 
-### January 23, 2026 - Scalable Automation Framework
+### January 23, 2026 - Scalable Automation Framework v2
 - ✅ Built complete Puppeteer Recorder → Browserless automation framework
 - ✅ Central Booking Engine (`server/services/automation/engine/bookingEngine.ts`)
 - ✅ Course Adapter Registry for scalable course management
-- ✅ Rule Schema with standardized step definitions
+- ✅ Rule Schema with standardized step definitions (ActionType, BookingStep, CourseRules)
 - ✅ Puppeteer Recorder Parser for converting Chrome DevTools recordings
 - ✅ Sensitive data sanitization (replaces credentials with placeholders)
-- ✅ Lake Park GC adapter created as first example
-- ✅ SMS flow integrated with new booking engine (with legacy fallback)
+- ✅ Lake Park GC adapter created from attached Puppeteer recording
+- ✅ Original recording stored in `server/services/automation/recordings/`
+- ✅ SMS flow integrated with booking engine + credential loading from database
+- ✅ Added `wait` and `keyPress` action types for complex booking flows
+- ✅ Course credentials loaded from `credentials` table by user/course
+- **Placeholder Variables:**
+  - `{{COURSE_USERNAME}}`, `{{COURSE_PASSWORD}}` - From credentials table
+  - `{{BOOKING_DATE}}`, `{{BOOKING_MONTH}}`, `{{BOOKING_DAY}}` - Date components
+  - `{{BOOKING_TIME}}`, `{{BOOKING_PLAYERS}}` - Booking details
+  - `{{CARD_NUMBER}}`, `{{CARD_EXPIRY}}`, `{{CARD_CVV}}` - Payment (if needed)
 - **New API Endpoints:**
   - `GET /api/automation/adapters` - List all registered course adapters
   - `GET /api/automation/adapters/:courseId` - Get specific adapter details
