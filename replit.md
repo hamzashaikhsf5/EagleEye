@@ -5,6 +5,17 @@ Production-ready golf course booking management portal with PostgreSQL database 
 
 ## Recent Changes
 
+### February 08, 2026 - Secure Credit Card Management
+- ✅ Added `payment_cards` table with AES-256-GCM encrypted card number and CVV
+- ✅ Server-side encryption utility (`server/services/encryption.ts`) using SESSION_SECRET
+- ✅ Full CRUD API routes: GET/POST/PUT/DELETE `/api/payment-cards`
+- ✅ Payment Cards UI page with card grid display, add/edit/delete dialogs
+- ✅ Card brand auto-detection (Visa, Mastercard, Amex, Discover)
+- ✅ Default card designation with automatic toggle
+- ✅ Only last 4 digits stored in plain text; full number never returned to frontend
+- ✅ Dashboard integration with payment cards summary widget
+- ✅ Navigation updated with "Cards" tab (Wallet icon)
+
 ### January 23, 2026 - Scalable Automation Framework v2
 - ✅ Built complete Puppeteer Recorder → Browserless automation framework
 - ✅ Central Booking Engine (`server/services/automation/engine/bookingEngine.ts`)

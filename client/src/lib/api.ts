@@ -1,4 +1,4 @@
-import type { AuthUser, Course, Credential, Booking, InsertAuthUser, InsertCourse, InsertCredential } from "@shared/schema";
+import type { AuthUser, Course, Credential, Booking, InsertAuthUser, InsertCourse, InsertCredential, PaymentCardFormData } from "@shared/schema";
 import { signInSchema } from "@shared/schema";
 import { z } from "zod";
 
@@ -155,6 +155,36 @@ export const mockApi = {
     return await apiRequest(`/credentials/${id}/test`, {
       method: 'POST',
     });
+  },
+
+  // Payment card management
+  async getPaymentCards(): Promise<any[]> {
+    return await apiRequest('/payment-cards');
+  },
+
+  async createPaymentCard(card: PaymentCardFormData): Promise<any> {
+    return await apiRequest('/payment-cards', {
+      method: 'POST',
+      body: JSON.stringify(card),
+    });
+  },
+
+  async updatePaymentCard(id: string, card: PaymentCardFormData): Promise<any> {
+    return await apiRequest(`/payment-cards/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(card),
+    });
+  },
+
+  async deletePaymentCard(id: string): Promise<boolean> {
+    try {
+      await apiRequest(`/payment-cards/${id}`, {
+        method: 'DELETE',
+      });
+      return true;
+    } catch {
+      return false;
+    }
   },
 
   // Booking management

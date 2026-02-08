@@ -4,14 +4,15 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useCredentials, useBookings, useCourses } from "@/lib/hooks";
-import { Calendar, MapPin, CreditCard, Plus, ArrowRight } from "lucide-react";
+import { useCredentials, useBookings, useCourses, usePaymentCards } from "@/lib/hooks";
+import { Calendar, MapPin, CreditCard, Plus, ArrowRight, Wallet } from "lucide-react";
 import { format, parseISO } from "date-fns";
 
 export default function DashboardPage() {
   const { data: credentials, isLoading: credentialsLoading } = useCredentials();
   const { data: bookings, isLoading: bookingsLoading } = useBookings();
   const { data: courses, isLoading: coursesLoading } = useCourses();
+  const { data: paymentCards, isLoading: cardsLoading } = usePaymentCards();
 
   const getStatusColor = (status: string) => {
     switch (status) {
@@ -144,8 +145,52 @@ export default function DashboardPage() {
           </CardContent>
         </Card>
 
+        {/* Payment Cards Card */}
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+            <div>
+              <CardTitle className="text-lg font-medium">Payment Cards</CardTitle>
+              <CardDescription>Cards on file</CardDescription>
+            </div>
+            <Wallet className="h-5 w-5 text-muted-foreground" />
+          </CardHeader>
+          <CardContent>
+            {cardsLoading ? (
+              <div className="space-y-3">
+                <Skeleton className="h-8 w-16" />
+                <Skeleton className="h-4 w-full" />
+                <Skeleton className="h-8 w-full" />
+              </div>
+            ) : (
+              <div className="space-y-4">
+                <div className="text-center">
+                  <div className="text-2xl font-bold text-primary">
+                    {paymentCards?.length || 0}
+                  </div>
+                  <p className="text-sm text-muted-foreground">
+                    {paymentCards?.some((c: any) => c.isDefault) ? "Default card set" : "No default card"}
+                  </p>
+                </div>
+                <div className="space-y-2">
+                  <Link href="/payment-cards">
+                    <Button variant="outline" size="sm" className="w-full">
+                      Manage Cards <ArrowRight className="ml-2 h-4 w-4" />
+                    </Button>
+                  </Link>
+                  <Link href="/payment-cards">
+                    <Button size="sm" className="w-full">
+                      <Plus className="mr-2 h-4 w-4" />
+                      Add Card
+                    </Button>
+                  </Link>
+                </div>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+
         {/* Supported Courses Card */}
-        <Card className="md:col-span-2 lg:col-span-1">
+        <Card>
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
             <div>
               <CardTitle className="text-lg font-medium">Supported Courses</CardTitle>

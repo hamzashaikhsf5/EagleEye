@@ -1,7 +1,8 @@
 import type { Express } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
-import { insertUserSchema, insertCourseSchema, insertCredentialSchema, insertBookingSchema } from "@shared/schema";
+import { insertUserSchema, insertCourseSchema, insertCredentialSchema, insertBookingSchema, paymentCardSchema } from "@shared/schema";
+import { encrypt, decrypt, detectCardBrand } from "./services/encryption";
 import bcrypt from "bcrypt";
 import jwt from "jsonwebtoken";
 import twilio from "twilio";
@@ -523,6 +524,203 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
   
+  // Payment Card routes (protected)
+  app.get("/api/payment-cards", async (req, res) => {
+    try {
+      const userId = getUserIdFromRequest(req);
+      if (!userId) {
+        return res.status(401).json({ message: "Unauthorized" });
+      }
+      
+      const cards = await storage.getPaymentCards(userId);
+      res.json(cards.map(card => ({
+        id: card.id.toString(),
+        userId: card.userId.toString(),
+        label: card.label,
+        cardholderName: card.cardholderName,
+        lastFour: card.lastFour,
+        expiryMonth: card.expiryMonth,
+        expiryYear: card.expiryYear,
+        brand: card.brand,
+        billingZip: card.billingZip,
+        isDefault: card.isDefault === 1,
+        createdAt: card.createdAt,
+        updatedAt: card.updatedAt,
+      })));
+    } catch (error) {
+      console.error('Get payment cards error:', error);
+      res.status(500).json({ message: "Failed to fetch payment cards" });
+    }
+  });
+
+  app.post("/api/payment-cards", async (req, res) => {
+    try {
+      const userId = getUserIdFromRequest(req);
+      if (!userId) {
+        return res.status(401).json({ message: "Unauthorized" });
+      }
+      
+      const data = paymentCardSchema.parse(req.body);
+      
+      const cardNumberClean = data.cardNumber.replace(/\s/g, "");
+      const brand = detectCardBrand(cardNumberClean);
+      const lastFour = cardNumberClean.slice(-4);
+      
+      const cardEncrypted = encrypt(cardNumberClean);
+      const cvvEncrypted = encrypt(data.cvv);
+      
+      if (data.isDefault) {
+        const existingCards = await storage.getPaymentCards(userId);
+        for (const c of existingCards) {
+          if (c.isDefault === 1) {
+            await storage.updatePaymentCard(c.id, { isDefault: 0 });
+          }
+        }
+      }
+      
+      const card = await storage.createPaymentCard({
+        userId,
+        label: data.label,
+        cardholderName: data.cardholderName,
+        lastFour,
+        expiryMonth: data.expiryMonth,
+        expiryYear: data.expiryYear,
+        brand,
+        billingZip: data.billingZip || null,
+        cardNumberCiphertext: cardEncrypted.ciphertext,
+        cardNumberIv: cardEncrypted.iv,
+        cardNumberTag: cardEncrypted.tag,
+        cvvCiphertext: cvvEncrypted.ciphertext,
+        cvvIv: cvvEncrypted.iv,
+        cvvTag: cvvEncrypted.tag,
+        isDefault: data.isDefault ? 1 : 0,
+      });
+      
+      res.json({
+        id: card.id.toString(),
+        userId: card.userId.toString(),
+        label: card.label,
+        cardholderName: card.cardholderName,
+        lastFour: card.lastFour,
+        expiryMonth: card.expiryMonth,
+        expiryYear: card.expiryYear,
+        brand: card.brand,
+        billingZip: card.billingZip,
+        isDefault: card.isDefault === 1,
+        createdAt: card.createdAt,
+        updatedAt: card.updatedAt,
+      });
+    } catch (error) {
+      console.error('Create payment card error:', error);
+      res.status(400).json({ message: "Invalid payment card data" });
+    }
+  });
+
+  app.put("/api/payment-cards/:id", async (req, res) => {
+    try {
+      const userId = getUserIdFromRequest(req);
+      if (!userId) {
+        return res.status(401).json({ message: "Unauthorized" });
+      }
+      
+      const id = parseInt(req.params.id);
+      if (isNaN(id)) {
+        return res.status(400).json({ message: "Invalid card ID" });
+      }
+      
+      const card = await storage.getPaymentCard(id);
+      if (!card || card.userId !== userId) {
+        return res.status(404).json({ message: "Payment card not found" });
+      }
+      
+      const data = paymentCardSchema.parse(req.body);
+      
+      const cardNumberClean = data.cardNumber.replace(/\s/g, "");
+      const brand = detectCardBrand(cardNumberClean);
+      const lastFour = cardNumberClean.slice(-4);
+      
+      const cardEncrypted = encrypt(cardNumberClean);
+      const cvvEncrypted = encrypt(data.cvv);
+      
+      if (data.isDefault) {
+        const existingCards = await storage.getPaymentCards(userId);
+        for (const c of existingCards) {
+          if (c.isDefault === 1 && c.id !== id) {
+            await storage.updatePaymentCard(c.id, { isDefault: 0 });
+          }
+        }
+      }
+      
+      const updatedCard = await storage.updatePaymentCard(id, {
+        label: data.label,
+        cardholderName: data.cardholderName,
+        lastFour,
+        expiryMonth: data.expiryMonth,
+        expiryYear: data.expiryYear,
+        brand,
+        billingZip: data.billingZip || null,
+        cardNumberCiphertext: cardEncrypted.ciphertext,
+        cardNumberIv: cardEncrypted.iv,
+        cardNumberTag: cardEncrypted.tag,
+        cvvCiphertext: cvvEncrypted.ciphertext,
+        cvvIv: cvvEncrypted.iv,
+        cvvTag: cvvEncrypted.tag,
+        isDefault: data.isDefault ? 1 : 0,
+      });
+      
+      if (!updatedCard) {
+        return res.status(404).json({ message: "Payment card not found" });
+      }
+      
+      res.json({
+        id: updatedCard.id.toString(),
+        userId: updatedCard.userId.toString(),
+        label: updatedCard.label,
+        cardholderName: updatedCard.cardholderName,
+        lastFour: updatedCard.lastFour,
+        expiryMonth: updatedCard.expiryMonth,
+        expiryYear: updatedCard.expiryYear,
+        brand: updatedCard.brand,
+        billingZip: updatedCard.billingZip,
+        isDefault: updatedCard.isDefault === 1,
+        createdAt: updatedCard.createdAt,
+        updatedAt: updatedCard.updatedAt,
+      });
+    } catch (error) {
+      console.error('Update payment card error:', error);
+      res.status(400).json({ message: "Invalid payment card data" });
+    }
+  });
+
+  app.delete("/api/payment-cards/:id", async (req, res) => {
+    try {
+      const userId = getUserIdFromRequest(req);
+      if (!userId) {
+        return res.status(401).json({ message: "Unauthorized" });
+      }
+      
+      const id = parseInt(req.params.id);
+      if (isNaN(id)) {
+        return res.status(400).json({ message: "Invalid card ID" });
+      }
+      
+      const card = await storage.getPaymentCard(id);
+      if (!card || card.userId !== userId) {
+        return res.status(404).json({ message: "Payment card not found" });
+      }
+      
+      const success = await storage.deletePaymentCard(id);
+      if (!success) {
+        return res.status(404).json({ message: "Payment card not found" });
+      }
+      
+      res.json({ success: true });
+    } catch (error) {
+      console.error('Delete payment card error:', error);
+      res.status(500).json({ message: "Failed to delete payment card" });
+    }
+  });
+
   // Booking routes (protected)
   app.get("/api/bookings", async (req, res) => {
     try {

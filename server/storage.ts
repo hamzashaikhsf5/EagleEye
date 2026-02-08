@@ -1,4 +1,4 @@
-import { users, courses, credentials, bookings, courseAliases, messages, bookingIntents, smsMessages, type User, type Course, type Credential, type Booking, type Message, type BookingIntent, type SmsMessage, type InsertUser, type InsertCourse, type InsertCredential, type InsertBooking, type InsertMessage, type InsertBookingIntent, type InsertSmsMessage } from "@shared/schema";
+import { users, courses, credentials, bookings, courseAliases, messages, bookingIntents, smsMessages, paymentCards, type User, type Course, type Credential, type Booking, type Message, type BookingIntent, type SmsMessage, type PaymentCard, type InsertUser, type InsertCourse, type InsertCredential, type InsertBooking, type InsertMessage, type InsertBookingIntent, type InsertSmsMessage, type InsertPaymentCard } from "@shared/schema";
 import { db } from "./db";
 import { eq, desc, or, like, sql, and } from "drizzle-orm";
 
@@ -52,6 +52,13 @@ export interface IStorage {
   getSmsMessage(twilioMessageSid: string): Promise<SmsMessage | undefined>;
   createSmsMessage(message: InsertSmsMessage): Promise<SmsMessage>;
   getSmsMessagesByIntent(intentId: number): Promise<SmsMessage[]>;
+  
+  // Payment Card operations
+  getPaymentCards(userId: number): Promise<PaymentCard[]>;
+  getPaymentCard(id: number): Promise<PaymentCard | undefined>;
+  createPaymentCard(card: InsertPaymentCard): Promise<PaymentCard>;
+  updatePaymentCard(id: number, card: Partial<InsertPaymentCard>): Promise<PaymentCard | undefined>;
+  deletePaymentCard(id: number): Promise<boolean>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -334,6 +341,39 @@ export class DatabaseStorage implements IStorage {
       .from(smsMessages)
       .where(eq(smsMessages.bookingIntentId, intentId))
       .orderBy(smsMessages.createdAt);
+  }
+
+  async getPaymentCards(userId: number): Promise<PaymentCard[]> {
+    return await db.select().from(paymentCards)
+      .where(eq(paymentCards.userId, userId))
+      .orderBy(desc(paymentCards.createdAt));
+  }
+
+  async getPaymentCard(id: number): Promise<PaymentCard | undefined> {
+    const [card] = await db.select().from(paymentCards).where(eq(paymentCards.id, id));
+    return card || undefined;
+  }
+
+  async createPaymentCard(card: InsertPaymentCard): Promise<PaymentCard> {
+    const [newCard] = await db
+      .insert(paymentCards)
+      .values(card)
+      .returning();
+    return newCard;
+  }
+
+  async updatePaymentCard(id: number, card: Partial<InsertPaymentCard>): Promise<PaymentCard | undefined> {
+    const [updatedCard] = await db
+      .update(paymentCards)
+      .set({ ...card, updatedAt: new Date() })
+      .where(eq(paymentCards.id, id))
+      .returning();
+    return updatedCard || undefined;
+  }
+
+  async deletePaymentCard(id: number): Promise<boolean> {
+    const result = await db.delete(paymentCards).where(eq(paymentCards.id, id));
+    return result.rowCount !== null && result.rowCount > 0;
   }
 }
 

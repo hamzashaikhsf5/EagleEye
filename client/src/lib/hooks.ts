@@ -1,5 +1,5 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import type { Course, Credential, Booking, InsertCourse, InsertCredential } from "@shared/schema";
+import type { Course, Credential, Booking, InsertCourse, InsertCredential, PaymentCardFormData } from "@shared/schema";
 import { mockApi } from "./api";
 import { useToast } from "@/hooks/use-toast";
 
@@ -8,6 +8,7 @@ export const QUERY_KEYS = {
   courses: ['courses'] as const,
   credentials: ['credentials'] as const,
   bookings: ['bookings'] as const,
+  paymentCards: ['paymentCards'] as const,
 } as const;
 
 // Courses hooks
@@ -178,6 +179,84 @@ export function useTestCredential() {
         title: result.success ? "Test successful" : "Test failed",
         description: result.message,
         variant: result.success ? "default" : "destructive",
+      });
+    },
+    onError: (error: Error) => {
+      toast({
+        title: "Error",
+        description: error.message,
+        variant: "destructive",
+      });
+    },
+  });
+}
+
+// Payment Cards hooks
+export function usePaymentCards() {
+  return useQuery({
+    queryKey: QUERY_KEYS.paymentCards,
+    queryFn: mockApi.getPaymentCards,
+  });
+}
+
+export function useCreatePaymentCard() {
+  const queryClient = useQueryClient();
+  const { toast } = useToast();
+  
+  return useMutation({
+    mutationFn: (cardData: PaymentCardFormData) => mockApi.createPaymentCard(cardData),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: QUERY_KEYS.paymentCards });
+      toast({
+        title: "Card added",
+        description: "Your payment card has been securely saved.",
+      });
+    },
+    onError: (error: Error) => {
+      toast({
+        title: "Error",
+        description: error.message,
+        variant: "destructive",
+      });
+    },
+  });
+}
+
+export function useUpdatePaymentCard() {
+  const queryClient = useQueryClient();
+  const { toast } = useToast();
+  
+  return useMutation({
+    mutationFn: ({ id, ...cardData }: { id: string } & PaymentCardFormData) =>
+      mockApi.updatePaymentCard(id, cardData),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: QUERY_KEYS.paymentCards });
+      toast({
+        title: "Card updated",
+        description: "Your payment card has been updated.",
+      });
+    },
+    onError: (error: Error) => {
+      toast({
+        title: "Error",
+        description: error.message,
+        variant: "destructive",
+      });
+    },
+  });
+}
+
+export function useDeletePaymentCard() {
+  const queryClient = useQueryClient();
+  const { toast } = useToast();
+  
+  return useMutation({
+    mutationFn: (id: string) => mockApi.deletePaymentCard(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: QUERY_KEYS.paymentCards });
+      toast({
+        title: "Card removed",
+        description: "Your payment card has been deleted.",
       });
     },
     onError: (error: Error) => {

@@ -10,6 +10,7 @@ import CoursesPage from "@/pages/courses";
 import CredentialsPage from "@/pages/credentials";
 import BookingsPage from "@/pages/bookings";
 import AdminPage from "@/pages/admin";
+import PaymentCardsPage from "@/pages/payment-cards";
 import NotFound from "@/pages/not-found";
 
 function AuthGuard({ children }: { children: React.ReactNode }) {
@@ -57,6 +58,12 @@ function Router() {
       <Route path="/bookings">
         <AuthGuard>
           <BookingsPage />
+        </AuthGuard>
+      </Route>
+      
+      <Route path="/payment-cards">
+        <AuthGuard>
+          <PaymentCardsPage />
         </AuthGuard>
       </Route>
       

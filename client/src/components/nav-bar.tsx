@@ -10,7 +10,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
-import { Eye, User, LogOut, Calendar, CreditCard, MapPin, Settings } from "lucide-react";
+import { Eye, User, LogOut, Calendar, CreditCard, MapPin, Settings, Wallet } from "lucide-react";
 
 export function NavBar() {
   const { user, signOut } = useAuth();
@@ -29,6 +29,7 @@ export function NavBar() {
     { path: "/dashboard", label: "Dashboard", icon: Calendar },
     { path: "/courses", label: "Courses", icon: MapPin },
     { path: "/credentials", label: "Credentials", icon: CreditCard },
+    { path: "/payment-cards", label: "Cards", icon: Wallet },
     { path: "/bookings", label: "Bookings", icon: Calendar },
   ];
 

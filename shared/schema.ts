@@ -47,6 +47,27 @@ export const credentials = pgTable("credentials", {
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
 
+export const paymentCards = pgTable("payment_cards", {
+  id: serial("id").primaryKey(),
+  userId: integer("user_id").references(() => users.id).notNull(),
+  label: varchar("label", { length: 100 }).notNull(),
+  cardholderName: varchar("cardholder_name", { length: 255 }).notNull(),
+  lastFour: varchar("last_four", { length: 4 }).notNull(),
+  expiryMonth: varchar("expiry_month", { length: 2 }).notNull(),
+  expiryYear: varchar("expiry_year", { length: 4 }).notNull(),
+  brand: varchar("brand", { length: 50 }),
+  billingZip: varchar("billing_zip", { length: 20 }),
+  cardNumberCiphertext: text("card_number_ciphertext").notNull(),
+  cardNumberIv: varchar("card_number_iv", { length: 255 }).notNull(),
+  cardNumberTag: varchar("card_number_tag", { length: 255 }).notNull(),
+  cvvCiphertext: text("cvv_ciphertext").notNull(),
+  cvvIv: varchar("cvv_iv", { length: 255 }).notNull(),
+  cvvTag: varchar("cvv_tag", { length: 255 }).notNull(),
+  isDefault: integer("is_default").notNull().default(0),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
 export const bookings = pgTable("bookings", {
   id: serial("id").primaryKey(),
   userId: integer("user_id").references(() => users.id).notNull(),
@@ -106,6 +127,7 @@ export const usersRelations = relations(users, ({ many }) => ({
   bookings: many(bookings),
   bookingIntents: many(bookingIntents),
   smsMessages: many(smsMessages),
+  paymentCards: many(paymentCards),
 }));
 
 export const bookingIntentsRelations = relations(bookingIntents, ({ one, many }) => ({
@@ -155,6 +177,13 @@ export const bookingsRelations = relations(bookings, ({ one }) => ({
   }),
 }));
 
+export const paymentCardsRelations = relations(paymentCards, ({ one }) => ({
+  user: one(users, {
+    fields: [paymentCards.userId],
+    references: [users.id],
+  }),
+}));
+
 export const courseAliasesRelations = relations(courseAliases, ({ one }) => ({
   course: one(courses, {
     fields: [courseAliases.courseId],
@@ -189,6 +218,12 @@ export const insertCredentialSchema = createInsertSchema(credentials).omit({
   lastVerifiedAt: true,
 });
 
+export const insertPaymentCardSchema = createInsertSchema(paymentCards).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+
 export const insertBookingSchema = createInsertSchema(bookings).omit({
   id: true,
   createdAt: true,
@@ -220,6 +255,7 @@ export const insertSmsMessageSchema = createInsertSchema(smsMessages).omit({
 export type User = typeof users.$inferSelect;
 export type Course = typeof courses.$inferSelect;
 export type Credential = typeof credentials.$inferSelect;
+export type PaymentCard = typeof paymentCards.$inferSelect;
 export type Booking = typeof bookings.$inferSelect;
 export type CourseAlias = typeof courseAliases.$inferSelect;
 export type Message = typeof messages.$inferSelect;
@@ -229,6 +265,7 @@ export type SmsMessage = typeof smsMessages.$inferSelect;
 export type InsertUser = z.infer<typeof insertUserSchema>;
 export type InsertCourse = z.infer<typeof insertCourseSchema>;
 export type InsertCredential = z.infer<typeof insertCredentialSchema>;
+export type InsertPaymentCard = z.infer<typeof insertPaymentCardSchema>;
 export type InsertBooking = z.infer<typeof insertBookingSchema>;
 export type InsertCourseAlias = z.infer<typeof insertCourseAliasSchema>;
 export type InsertMessage = z.infer<typeof insertMessageSchema>;
@@ -262,5 +299,18 @@ export const credentialSchema = z.object({
   passwordEncrypted: z.string().min(1, "Password is required"),
   notes: z.string().optional(),
 });
+
+export const paymentCardSchema = z.object({
+  label: z.string().min(1, "Label is required"),
+  cardholderName: z.string().min(1, "Cardholder name is required"),
+  cardNumber: z.string().min(13, "Card number must be at least 13 digits").max(19, "Card number must be at most 19 digits").regex(/^\d+$/, "Card number must contain only digits"),
+  expiryMonth: z.string().regex(/^(0[1-9]|1[0-2])$/, "Invalid month (01-12)"),
+  expiryYear: z.string().regex(/^\d{4}$/, "Invalid year (YYYY)"),
+  cvv: z.string().min(3, "CVV must be 3-4 digits").max(4, "CVV must be 3-4 digits").regex(/^\d+$/, "CVV must contain only digits"),
+  billingZip: z.string().optional(),
+  isDefault: z.boolean().optional(),
+});
+
+export type PaymentCardFormData = z.infer<typeof paymentCardSchema>;
 
 export type InsertAuthUser = z.infer<typeof authUserSchema>;
