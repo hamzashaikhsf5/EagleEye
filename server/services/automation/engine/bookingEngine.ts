@@ -25,6 +25,23 @@ const DEFAULT_OPTIONS: EngineOptions = {
   debugMode: false
 };
 
+async function captureArtifact(page: Page, artifactsDir: string, stepIndex: number, stepName: string): Promise<void> {
+  if (!artifactsDir) return;
+  try {
+    if (!fs.existsSync(artifactsDir)) fs.mkdirSync(artifactsDir, { recursive: true });
+    const prefix = String(stepIndex).padStart(2, '0');
+    const safeName = stepName.replace(/[^a-zA-Z0-9_-]/g, '_').substring(0, 60);
+    const pngPath = path.join(artifactsDir, `${prefix}_${safeName}.png`);
+    const htmlPath = path.join(artifactsDir, `${prefix}_${safeName}.html`);
+    await page.screenshot({ path: pngPath, fullPage: true });
+    const html = await page.content();
+    fs.writeFileSync(htmlPath, html, 'utf-8');
+    console.log(`[E2E] Captured artifact: ${pngPath} (URL: ${page.url()})`);
+  } catch (e) {
+    console.warn(`[E2E] Failed to capture artifact for step ${stepIndex}: ${(e as Error).message}`);
+  }
+}
+
 function interpolateValue(value: string, variables: RuntimeVariables): string {
   return value.replace(/\{\{(\w+)\}\}/g, (_, key) => {
     const val = variables[key];
@@ -353,17 +370,27 @@ export async function bookTeeTime(
 
     const beforeScreenshot = path.join(opts.screenshotDir!, `before-${request.courseId}-${Date.now()}.png`);
 
+    const e2eArtifactsDir = process.env.E2E_ARTIFACTS_DIR || '';
+
     for (let i = 0; i < rules.steps.length; i++) {
       const step = rules.steps[i];
-      console.log(`[${Date.now()}] [BookingEngine] Step ${i + 1}/${rules.steps.length}: ${step.action} ${step.description || step.selector || ''}`);
+      const stepLabel = step.description || step.action;
+      console.log(`[${Date.now()}] [BookingEngine] Step ${i + 1}/${rules.steps.length}: ${step.action} ${stepLabel}`);
 
       const stepResult = await executeStep(page, step, variables, opts);
       stepResult.step = i + 1;
       result.stepResults.push(stepResult);
 
+      if (e2eArtifactsDir) {
+        await captureArtifact(page, e2eArtifactsDir, i + 1, stepLabel);
+      }
+
       if (!stepResult.success && !step.optional) {
         result.error = `Step ${i + 1} (${step.action}) failed: ${stepResult.error}`;
         result.failureReason = step.description || step.action;
+        if (e2eArtifactsDir) {
+          await captureArtifact(page, e2eArtifactsDir, i + 1, `ERROR_${stepLabel}`);
+        }
         break;
       }
 

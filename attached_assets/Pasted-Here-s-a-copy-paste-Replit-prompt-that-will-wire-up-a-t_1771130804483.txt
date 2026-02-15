@@ -1,0 +1,169 @@
+Here’s a copy/paste Replit prompt that will wire up a true end-to-end “single command” test:
+
+Simulates the Twilio inbound webhook from +19297660541
+
+Sends the exact booking text you want (Lakepark, Feb 19, 2026, 11:05am, 2 players)
+
+Lets your normal flow run: user validation → parsing → queue/booking creation → browserless execution
+
+Saves screenshots at every step of the Browserless run into a timestamped folder
+
+Prints where the screenshots are + a quick summary at the end
+
+Replit Prompt (paste this into Replit AI)
+
+Prompt:
+
+Implement a full end-to-end test harness for my Replit app that validates: Twilio webhook → user validation → text parsing → booking execution via Browserless (Playwright/Puppeteer). I want to run ONE command that triggers everything and produces screenshots for every page in the booking flow.
+
+Test scenario (hardcode for this test)
+
+From phone number (mock sender): +19297660541
+
+Booking request:
+
+Course: lakepark golf course
+
+Date: February 19, 2026
+
+Time: 11:05am
+
+Players: 2
+
+Body text to send to webhook:
+"book me a tee time for 2 players at lakepark golf course for 11:05am on February 19, 2026"
+
+Requirements
+
+Add a script I can run locally in Replit: npm run e2e:test
+
+The script must:
+
+Ensure the server is reachable (or start it if my project supports that; if not, assume I have it running and just call it).
+
+POST to my Twilio inbound webhook endpoint (use the endpoint my app currently uses, commonly /api/sms/inbound or /sms/inbound; search the codebase to find it and use the correct one).
+
+Use application/x-www-form-urlencoded payload like Twilio does, including at minimum:
+
+From=+19297660541
+
+Body=<the body above>
+
+To=<my Twilio number if required, else a placeholder>
+
+MessageSid=SM_TEST_<timestamp>
+
+Print the HTTP response and any booking/job id returned.
+
+Add “TEST MODE” support so this can run end-to-end without Twilio signature issues:
+
+If E2E_TEST_MODE=true then skip Twilio signature validation (or bypass any auth gating) ONLY for the inbound webhook route.
+
+Log clearly that signature validation was bypassed because E2E_TEST_MODE is enabled.
+
+Instrument the Browserless booking runner to produce screenshots for EACH major step:
+
+Create a helper like capture(stepName) that does:
+
+page.screenshot({ path: <folder>/<n>_<stepName>.png, fullPage: true })
+
+also save HTML snapshot: <folder>/<n>_<stepName>.html via page.content()
+
+Screenshots folder must be timestamped, e.g. ./artifacts/e2e/<yyyy-mm-dd_HHMMSS>/
+
+Capture at minimum:
+
+first page after initial navigation
+
+after login page loads (before submitting)
+
+after login submit completes
+
+after course selection
+
+after date picker opened + after date selected
+
+after players selected
+
+after time selected (or time list visible)
+
+final confirmation page (or error state)
+
+Also capture on ANY error inside a catch block, including the thrown error message and a screenshot named ERROR_<step>.png.
+
+Make sure this works with Browserless:
+
+Use env var BROWSERLESS_WS_ENDPOINT (or whatever the project already uses) and document it in console output.
+
+If the booking runner already uses Browserless, reuse it; don’t rewrite the whole runner—just add screenshot instrumentation and ensure it writes to the artifacts folder.
+
+Ensure the runner logs the current URL at each step.
+
+Output to console at the end:
+
+Whether the user lookup succeeded for +19297660541
+
+The parsed intent payload (course/date/time/players)
+
+Booking/job id
+
+Browserless session started/stopped
+
+Absolute path to screenshots folder and a list of files created
+
+Implementation details
+
+Create a new file: scripts/e2e_full_test.ts (or .js if my repo isn’t set up for TS execution).
+
+Add npm script in package.json: "e2e:test": "E2E_TEST_MODE=true node scripts/e2e_full_test.js" (or tsx/ts-node if already present).
+
+If my server requires an internal queue worker to process jobs, ensure the test either:
+
+triggers the worker synchronously for this test, OR
+
+polls job status until it completes (max ~3 minutes) and prints progress logs.
+
+Do NOT introduce external services. Keep it self-contained.
+
+After changes
+
+Print exact instructions for me to run:
+
+which env vars must be set (BROWSERLESS, TWILIO placeholders)
+
+the single command to execute
+
+Make sure screenshots are actually written to disk in the artifacts folder.
+
+Use the existing codebase patterns (Express routes, existing booking flow modules, existing logger). Search for the inbound webhook route and the booking runner entry point and instrument those.
+
+After you paste that prompt: what you’ll run
+
+Set Browserless endpoint in Replit Secrets (example keys your code should read):
+
+BROWSERLESS_WS_ENDPOINT = your Browserless websocket URL/token
+
+Any existing booking creds/env vars your runner already needs (course login, etc.)
+
+Run:
+
+npm run e2e:test
+
+
+You should end up with:
+
+./artifacts/e2e/YYYY-MM-DD_HHMMSS/
+
+01_initial.png/.html
+
+02_login_loaded.png/.html
+
+…
+
+ERROR_*.png if something breaks
+
+If you want, here are 2 tiny “gotchas” to watch for in the output
+
+Timezone parsing: make sure your parser treats “February 19, 2026 11:05am” as the course’s local timezone (likely America/Chicago unless Lakepark is elsewhere).
+
+Date picker quirks: if your booking UI only allows selecting by clicking calendar cells, you’ll want the runner to screenshot after opening the picker and after the date is selected so you can see exactly where it failed.

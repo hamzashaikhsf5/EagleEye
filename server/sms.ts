@@ -40,6 +40,10 @@ function escapeXml(unsafe: string): string {
  * Send SMS reply via Twilio
  */
 async function sendSmsReply(to: string, body: string): Promise<void> {
+  if (process.env.E2E_TEST_MODE === 'true') {
+    console.log(`[E2E_TEST_MODE] SMS reply suppressed → To: ${to}, Body: ${body}`);
+    return;
+  }
   try {
     const twilio = await getTwilioClient();
     const fromNumber = process.env.TWILIO_PHONE_NUMBER;
