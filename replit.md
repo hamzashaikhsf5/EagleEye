@@ -5,6 +5,22 @@ Production-ready golf course booking management portal with PostgreSQL database 
 
 ## Recent Changes
 
+### February 15, 2026 - E2E Test Harness
+- Full end-to-end test script: `scripts/e2e_full_test.ts`
+- How to run:
+  1. Set `E2E_TEST_MODE=true` as a development env var (so the server picks it up)
+  2. Restart the server (`npm run dev`)
+  3. Run: `tsx scripts/e2e_full_test.ts`
+- Simulates Twilio inbound webhook POST to `/sms/inbound`
+- Hardcoded test: +19297660541, Lakepark, Feb 19 2026, 11:05am, 2 players
+- When E2E_TEST_MODE=true on server: suppresses Twilio SMS sending, auto-creates artifacts dir
+- Booking engine captures PNG screenshot + HTML snapshot for every step in the flow
+- ERROR screenshots captured when steps fail
+- Artifacts saved to `./artifacts/e2e/<timestamp>/`
+- Test script auto-discovers server-created artifacts directory
+- Fixed credential decryption in SMS flow (was passing "[encrypted]" to booking engine)
+- Requires: BROWSERLESS_URL + BROWSERLESS_TOKEN set for browser automation
+
 ### February 15, 2026 - Comprehensive Data Encryption
 - AES-256-GCM encryption for all sensitive user data in database
 - Credential usernames: encrypted with ciphertext/iv/tag columns, plaintext masked as "[encrypted]"

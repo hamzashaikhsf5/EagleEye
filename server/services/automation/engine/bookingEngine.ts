@@ -370,7 +370,13 @@ export async function bookTeeTime(
 
     const beforeScreenshot = path.join(opts.screenshotDir!, `before-${request.courseId}-${Date.now()}.png`);
 
-    const e2eArtifactsDir = process.env.E2E_ARTIFACTS_DIR || '';
+    let e2eArtifactsDir = process.env.E2E_ARTIFACTS_DIR || '';
+    if (!e2eArtifactsDir && process.env.E2E_TEST_MODE === 'true') {
+      const now = new Date();
+      const ts = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')}_${String(now.getHours()).padStart(2,'0')}${String(now.getMinutes()).padStart(2,'0')}${String(now.getSeconds()).padStart(2,'0')}`;
+      e2eArtifactsDir = path.resolve(`./artifacts/e2e/${ts}`);
+      console.log(`[E2E] Auto-created artifacts dir: ${e2eArtifactsDir}`);
+    }
 
     for (let i = 0; i < rules.steps.length; i++) {
       const step = rules.steps[i];

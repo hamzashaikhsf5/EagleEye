@@ -5,6 +5,7 @@ import { getTwilioClient } from "./twilio";
 import { smsLogger } from "./logger";
 import { openBookingPage } from "./services/browserless/teeTimeBrowser";
 import { bookTeeTime, courseRegistry } from "./services/automation";
+import { decrypt } from "./services/encryption";
 
 /**
  * Normalize phone number to E.164 format
@@ -312,6 +313,15 @@ export function registerSmsRoutes(app: Express) {
                   hasCredentials: !!credentials
                 }, '🚀 Starting automation via BookingEngine');
 
+                let decryptedUsername = credentials?.username || '';
+                let decryptedPassword = credentials?.passwordEncrypted || '';
+                if (credentials?.usernameCiphertext && credentials?.usernameIv && credentials?.usernameTag) {
+                  try { decryptedUsername = decrypt(credentials.usernameCiphertext, credentials.usernameIv, credentials.usernameTag); } catch { /* use raw */ }
+                }
+                if (credentials?.passwordCiphertext && credentials?.passwordIv && credentials?.passwordTag) {
+                  try { decryptedPassword = decrypt(credentials.passwordCiphertext, credentials.passwordIv, credentials.passwordTag); } catch { /* use raw */ }
+                }
+
                 const engineResult = await bookTeeTime({
                   courseId: registeredAdapter,
                   bookingDetails: {
@@ -320,8 +330,8 @@ export function registerSmsRoutes(app: Express) {
                     players: updatedPlayers!
                   },
                   courseCredentials: credentials ? {
-                    username: credentials.username,
-                    password: credentials.passwordEncrypted || ''
+                    username: decryptedUsername,
+                    password: decryptedPassword
                   } : undefined
                 });
 
