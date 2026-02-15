@@ -49,7 +49,7 @@ function DashboardCard({
         </div>
       </div>
       <div className="flex-1">{children}</div>
-      {actions && <div className="mt-8 space-y-3">{actions}</div>}
+      {actions && <div className="mt-8 space-y-4">{actions}</div>}
     </div>
   );
 }
