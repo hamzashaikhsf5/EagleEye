@@ -80,7 +80,7 @@ function PrimaryButton({
   if (href) {
     return (
       <Link href={href}>
-        <button className={className}>{content}</button>
+        <button className="w-full py-3.5 rounded-xl font-bold text-sm flex items-center justify-center gap-2 transition-all duration-200 cursor-pointer bg-card border border-[var(--eagle-border)] text-[var(--eagle-text)] hover:bg-[var(--eagle-green-light)] active:scale-[0.98] pl-[20px] pr-[20px]">{content}</button>
       </Link>
     );
   }
