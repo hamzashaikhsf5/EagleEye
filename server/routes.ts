@@ -2,7 +2,7 @@ import type { Express } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
 import { insertUserSchema, insertCourseSchema, insertCredentialSchema, insertBookingSchema, paymentCardSchema } from "@shared/schema";
-import { encrypt, decrypt, detectCardBrand } from "./services/encryption";
+import { encrypt, decrypt, detectCardBrand, hashForLookup } from "./services/encryption";
 import bcrypt from "bcrypt";
 import jwt from "jsonwebtoken";
 import twilio from "twilio";
@@ -70,11 +70,20 @@ export async function registerRoutes(app: Express): Promise<Server> {
       // Hash password
       const hashedPassword = await bcrypt.hash(data.password, 10);
       
-      // Create user with phone number
+      const phoneNumber = data.phoneNumber || null;
+      let phoneData: any = { phoneNumber: phoneNumber ? "[encrypted]" : null };
+      if (phoneNumber) {
+        const phoneEnc = encrypt(phoneNumber);
+        phoneData.phoneNumberCiphertext = phoneEnc.ciphertext;
+        phoneData.phoneNumberIv = phoneEnc.iv;
+        phoneData.phoneNumberTag = phoneEnc.tag;
+        phoneData.phoneNumberHash = hashForLookup(phoneNumber);
+      }
+      
       const user = await storage.createUser({
         email: data.email,
         password: hashedPassword,
-        phoneNumber: data.phoneNumber || null
+        ...phoneData
       });
       
       // Generate JWT
@@ -303,18 +312,25 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
       
       const credentials = await storage.getCredentials(userId);
-      res.json(credentials.map(cred => ({ 
-        id: cred.id.toString(), 
-        userId: cred.userId.toString(), 
-        courseId: cred.courseId.toString(),
-        username: cred.username,
-        lastVerifiedAt: cred.lastVerifiedAt,
-        status: cred.status,
-        notes: cred.notes,
-        createdAt: cred.createdAt,
-        updatedAt: cred.updatedAt
-        // passwordEncrypted is intentionally omitted for security
-      })));
+      res.json(credentials.map(cred => {
+        let decryptedUsername = cred.username;
+        if (cred.usernameCiphertext && cred.usernameIv && cred.usernameTag) {
+          try {
+            decryptedUsername = decrypt(cred.usernameCiphertext, cred.usernameIv, cred.usernameTag);
+          } catch { decryptedUsername = "[unable to decrypt]"; }
+        }
+        return { 
+          id: cred.id.toString(), 
+          userId: cred.userId.toString(), 
+          courseId: cred.courseId.toString(),
+          username: decryptedUsername,
+          lastVerifiedAt: cred.lastVerifiedAt,
+          status: cred.status,
+          notes: cred.notes,
+          createdAt: cred.createdAt,
+          updatedAt: cred.updatedAt
+        };
+      }));
     } catch (error) {
       console.error('Get credentials error:', error);
       res.status(500).json({ message: "Failed to fetch credentials" });
@@ -332,15 +348,23 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const { credentialSchema } = await import("@shared/schema");
       const data = credentialSchema.parse(req.body);
       
-      // Convert to database format
       const courseId = parseInt(data.courseId);
       if (isNaN(courseId)) {
         return res.status(400).json({ message: "Invalid course ID" });
       }
       
+      const usernameEncrypted = encrypt(data.username);
+      const passwordEncrypted = encrypt(data.passwordEncrypted);
+      
       const credential = await storage.createCredential({
-        username: data.username,
-        passwordEncrypted: data.passwordEncrypted,
+        username: "[encrypted]",
+        usernameCiphertext: usernameEncrypted.ciphertext,
+        usernameIv: usernameEncrypted.iv,
+        usernameTag: usernameEncrypted.tag,
+        passwordEncrypted: "[encrypted]",
+        passwordCiphertext: passwordEncrypted.ciphertext,
+        passwordIv: passwordEncrypted.iv,
+        passwordTag: passwordEncrypted.tag,
         notes: data.notes || null,
         status: "unknown",
         userId,
@@ -351,13 +375,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
         id: credential.id.toString(), 
         userId: credential.userId.toString(), 
         courseId: credential.courseId.toString(),
-        username: credential.username,
+        username: data.username,
         lastVerifiedAt: credential.lastVerifiedAt,
         status: credential.status,
         notes: credential.notes,
         createdAt: credential.createdAt,
         updatedAt: credential.updatedAt
-        // passwordEncrypted is intentionally omitted for security
       });
     } catch (error) {
       console.error('Create credential error:', error);
@@ -387,10 +410,21 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(404).json({ message: "Credential not found" });
       }
       
-      // Convert to database format
       const updateData: any = {};
-      if (data.username !== undefined) updateData.username = data.username;
-      if (data.passwordEncrypted !== undefined) updateData.passwordEncrypted = data.passwordEncrypted;
+      if (data.username !== undefined) {
+        const usernameEnc = encrypt(data.username);
+        updateData.username = "[encrypted]";
+        updateData.usernameCiphertext = usernameEnc.ciphertext;
+        updateData.usernameIv = usernameEnc.iv;
+        updateData.usernameTag = usernameEnc.tag;
+      }
+      if (data.passwordEncrypted !== undefined) {
+        const passwordEnc = encrypt(data.passwordEncrypted);
+        updateData.passwordEncrypted = "[encrypted]";
+        updateData.passwordCiphertext = passwordEnc.ciphertext;
+        updateData.passwordIv = passwordEnc.iv;
+        updateData.passwordTag = passwordEnc.tag;
+      }
       if (data.notes !== undefined) updateData.notes = data.notes || null;
       if (data.courseId !== undefined) {
         const courseId = parseInt(data.courseId);
@@ -405,17 +439,21 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(404).json({ message: "Credential not found" });
       }
       
+      let decryptedUsername = data.username || updatedCredential.username;
+      if (!data.username && updatedCredential.usernameCiphertext && updatedCredential.usernameIv && updatedCredential.usernameTag) {
+        try { decryptedUsername = decrypt(updatedCredential.usernameCiphertext, updatedCredential.usernameIv, updatedCredential.usernameTag); } catch { decryptedUsername = "[unable to decrypt]"; }
+      }
+      
       res.json({ 
         id: updatedCredential.id.toString(), 
         userId: updatedCredential.userId.toString(), 
         courseId: updatedCredential.courseId.toString(),
-        username: updatedCredential.username,
+        username: decryptedUsername,
         lastVerifiedAt: updatedCredential.lastVerifiedAt,
         status: updatedCredential.status,
         notes: updatedCredential.notes,
         createdAt: updatedCredential.createdAt,
         updatedAt: updatedCredential.updatedAt
-        // passwordEncrypted is intentionally omitted for security
       });
     } catch (error) {
       console.error('Update credential error:', error);
@@ -513,10 +551,22 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(404).json({ message: "Credential not found" });
       }
       
-      // Return only username and password_encrypted for automated booking
+      let decryptedUsername: string;
+      if (credential.usernameCiphertext && credential.usernameIv && credential.usernameTag) {
+        try { decryptedUsername = decrypt(credential.usernameCiphertext, credential.usernameIv, credential.usernameTag); } catch { return res.status(500).json({ message: "Failed to decrypt credential" }); }
+      } else {
+        decryptedUsername = credential.username !== "[encrypted]" ? credential.username : "";
+      }
+      let decryptedPassword: string;
+      if (credential.passwordCiphertext && credential.passwordIv && credential.passwordTag) {
+        try { decryptedPassword = decrypt(credential.passwordCiphertext, credential.passwordIv, credential.passwordTag); } catch { return res.status(500).json({ message: "Failed to decrypt credential" }); }
+      } else {
+        decryptedPassword = credential.passwordEncrypted && credential.passwordEncrypted !== "[encrypted]" ? credential.passwordEncrypted : "";
+      }
+      
       res.json({
-        username: credential.username,
-        password_encrypted: credential.passwordEncrypted
+        username: decryptedUsername,
+        password_encrypted: decryptedPassword
       });
     } catch (error) {
       console.error('Get full credential error:', error);
@@ -533,20 +583,30 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
       
       const cards = await storage.getPaymentCards(userId);
-      res.json(cards.map(card => ({
-        id: card.id.toString(),
-        userId: card.userId.toString(),
-        label: card.label,
-        cardholderName: card.cardholderName,
-        lastFour: card.lastFour,
-        expiryMonth: card.expiryMonth,
-        expiryYear: card.expiryYear,
-        brand: card.brand,
-        billingZip: card.billingZip,
-        isDefault: card.isDefault === 1,
-        createdAt: card.createdAt,
-        updatedAt: card.updatedAt,
-      })));
+      res.json(cards.map(card => {
+        let cardholderName = card.cardholderName;
+        if (card.cardholderNameCiphertext && card.cardholderNameIv && card.cardholderNameTag) {
+          try { cardholderName = decrypt(card.cardholderNameCiphertext, card.cardholderNameIv, card.cardholderNameTag); } catch { cardholderName = "[unable to decrypt]"; }
+        }
+        let billingZip = card.billingZip;
+        if (card.billingZipCiphertext && card.billingZipIv && card.billingZipTag) {
+          try { billingZip = decrypt(card.billingZipCiphertext, card.billingZipIv, card.billingZipTag); } catch { billingZip = "[unable to decrypt]"; }
+        }
+        return {
+          id: card.id.toString(),
+          userId: card.userId.toString(),
+          label: card.label,
+          cardholderName,
+          lastFour: card.lastFour,
+          expiryMonth: card.expiryMonth,
+          expiryYear: card.expiryYear,
+          brand: card.brand,
+          billingZip,
+          isDefault: card.isDefault === 1,
+          createdAt: card.createdAt,
+          updatedAt: card.updatedAt,
+        };
+      }));
     } catch (error) {
       console.error('Get payment cards error:', error);
       res.status(500).json({ message: "Failed to fetch payment cards" });
@@ -568,6 +628,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
       
       const cardEncrypted = encrypt(cardNumberClean);
       const cvvEncrypted = encrypt(data.cvv);
+      const cardholderNameEnc = encrypt(data.cardholderName);
+      const billingZipEnc = data.billingZip ? encrypt(data.billingZip) : null;
       
       if (data.isDefault) {
         const existingCards = await storage.getPaymentCards(userId);
@@ -581,12 +643,18 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const card = await storage.createPaymentCard({
         userId,
         label: data.label,
-        cardholderName: data.cardholderName,
+        cardholderName: "[encrypted]",
+        cardholderNameCiphertext: cardholderNameEnc.ciphertext,
+        cardholderNameIv: cardholderNameEnc.iv,
+        cardholderNameTag: cardholderNameEnc.tag,
         lastFour,
         expiryMonth: data.expiryMonth,
         expiryYear: data.expiryYear,
         brand,
-        billingZip: data.billingZip || null,
+        billingZip: billingZipEnc ? "[encrypted]" : null,
+        billingZipCiphertext: billingZipEnc?.ciphertext || null,
+        billingZipIv: billingZipEnc?.iv || null,
+        billingZipTag: billingZipEnc?.tag || null,
         cardNumberCiphertext: cardEncrypted.ciphertext,
         cardNumberIv: cardEncrypted.iv,
         cardNumberTag: cardEncrypted.tag,
@@ -600,12 +668,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
         id: card.id.toString(),
         userId: card.userId.toString(),
         label: card.label,
-        cardholderName: card.cardholderName,
+        cardholderName: data.cardholderName,
         lastFour: card.lastFour,
         expiryMonth: card.expiryMonth,
         expiryYear: card.expiryYear,
         brand: card.brand,
-        billingZip: card.billingZip,
+        billingZip: data.billingZip || null,
         isDefault: card.isDefault === 1,
         createdAt: card.createdAt,
         updatedAt: card.updatedAt,
@@ -651,14 +719,23 @@ export async function registerRoutes(app: Express): Promise<Server> {
         }
       }
       
+      const cardholderNameEnc = encrypt(data.cardholderName);
+      const billingZipEnc = data.billingZip ? encrypt(data.billingZip) : null;
+      
       const updatedCard = await storage.updatePaymentCard(id, {
         label: data.label,
-        cardholderName: data.cardholderName,
+        cardholderName: "[encrypted]",
+        cardholderNameCiphertext: cardholderNameEnc.ciphertext,
+        cardholderNameIv: cardholderNameEnc.iv,
+        cardholderNameTag: cardholderNameEnc.tag,
         lastFour,
         expiryMonth: data.expiryMonth,
         expiryYear: data.expiryYear,
         brand,
-        billingZip: data.billingZip || null,
+        billingZip: billingZipEnc ? "[encrypted]" : null,
+        billingZipCiphertext: billingZipEnc?.ciphertext || null,
+        billingZipIv: billingZipEnc?.iv || null,
+        billingZipTag: billingZipEnc?.tag || null,
         cardNumberCiphertext: cardEncrypted.ciphertext,
         cardNumberIv: cardEncrypted.iv,
         cardNumberTag: cardEncrypted.tag,
@@ -676,12 +753,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
         id: updatedCard.id.toString(),
         userId: updatedCard.userId.toString(),
         label: updatedCard.label,
-        cardholderName: updatedCard.cardholderName,
+        cardholderName: data.cardholderName,
         lastFour: updatedCard.lastFour,
         expiryMonth: updatedCard.expiryMonth,
         expiryYear: updatedCard.expiryYear,
         brand: updatedCard.brand,
-        billingZip: updatedCard.billingZip,
+        billingZip: data.billingZip || null,
         isDefault: updatedCard.isDefault === 1,
         createdAt: updatedCard.createdAt,
         updatedAt: updatedCard.updatedAt,

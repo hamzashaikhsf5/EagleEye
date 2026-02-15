@@ -48,6 +48,14 @@ export function decrypt(ciphertext: string, iv: string, tag: string): string {
   return decrypted;
 }
 
+export function normalizeForHash(value: string): string {
+  return value.replace(/[^\d+]/g, '');
+}
+
+export function hashForLookup(value: string): string {
+  return crypto.createHash("sha256").update(normalizeForHash(value)).digest("hex");
+}
+
 export function detectCardBrand(cardNumber: string): string {
   const num = cardNumber.replace(/\s/g, "");
   if (/^4/.test(num)) return "Visa";

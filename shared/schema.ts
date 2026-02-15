@@ -9,7 +9,11 @@ export const users = pgTable("users", {
   email: varchar("email", { length: 255 }).notNull().unique(),
   password: varchar("password", { length: 255 }).notNull(),
   phoneNumber: varchar("phone_number", { length: 20 }),
-  role: varchar("role", { length: 20 }).notNull().default("user"), // "user" or "admin"
+  phoneNumberHash: varchar("phone_number_hash", { length: 64 }),
+  phoneNumberCiphertext: text("phone_number_ciphertext"),
+  phoneNumberIv: varchar("phone_number_iv", { length: 255 }),
+  phoneNumberTag: varchar("phone_number_tag", { length: 255 }),
+  role: varchar("role", { length: 20 }).notNull().default("user"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
@@ -35,11 +39,13 @@ export const credentials = pgTable("credentials", {
   userId: integer("user_id").references(() => users.id).notNull(),
   courseId: integer("course_id").references(() => courses.id).notNull(),
   username: varchar("username", { length: 255 }).notNull(),
-  passwordEncrypted: varchar("password_encrypted", { length: 255 }), // Legacy field (keep for backward compatibility)
-  // Proper AES-GCM encryption fields
-  passwordCiphertext: text("password_ciphertext"), // Encrypted password data
-  passwordIv: varchar("password_iv", { length: 255 }), // Initialization vector
-  passwordTag: varchar("password_tag", { length: 255 }), // Authentication tag
+  usernameCiphertext: text("username_ciphertext"),
+  usernameIv: varchar("username_iv", { length: 255 }),
+  usernameTag: varchar("username_tag", { length: 255 }),
+  passwordEncrypted: varchar("password_encrypted", { length: 255 }),
+  passwordCiphertext: text("password_ciphertext"),
+  passwordIv: varchar("password_iv", { length: 255 }),
+  passwordTag: varchar("password_tag", { length: 255 }),
   lastVerifiedAt: timestamp("last_verified_at"),
   status: varchar("status", { length: 20 }).notNull().default("unknown"),
   notes: text("notes"),
@@ -52,11 +58,17 @@ export const paymentCards = pgTable("payment_cards", {
   userId: integer("user_id").references(() => users.id).notNull(),
   label: varchar("label", { length: 100 }).notNull(),
   cardholderName: varchar("cardholder_name", { length: 255 }).notNull(),
+  cardholderNameCiphertext: text("cardholder_name_ciphertext"),
+  cardholderNameIv: varchar("cardholder_name_iv", { length: 255 }),
+  cardholderNameTag: varchar("cardholder_name_tag", { length: 255 }),
   lastFour: varchar("last_four", { length: 4 }).notNull(),
   expiryMonth: varchar("expiry_month", { length: 2 }).notNull(),
   expiryYear: varchar("expiry_year", { length: 4 }).notNull(),
   brand: varchar("brand", { length: 50 }),
   billingZip: varchar("billing_zip", { length: 20 }),
+  billingZipCiphertext: text("billing_zip_ciphertext"),
+  billingZipIv: varchar("billing_zip_iv", { length: 255 }),
+  billingZipTag: varchar("billing_zip_tag", { length: 255 }),
   cardNumberCiphertext: text("card_number_ciphertext").notNull(),
   cardNumberIv: varchar("card_number_iv", { length: 255 }).notNull(),
   cardNumberTag: varchar("card_number_tag", { length: 255 }).notNull(),

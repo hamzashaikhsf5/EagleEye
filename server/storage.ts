@@ -1,6 +1,7 @@
 import { users, courses, credentials, bookings, courseAliases, messages, bookingIntents, smsMessages, paymentCards, type User, type Course, type Credential, type Booking, type Message, type BookingIntent, type SmsMessage, type PaymentCard, type InsertUser, type InsertCourse, type InsertCredential, type InsertBooking, type InsertMessage, type InsertBookingIntent, type InsertSmsMessage, type InsertPaymentCard } from "@shared/schema";
 import { db } from "./db";
 import { eq, desc, or, like, sql, and } from "drizzle-orm";
+import { hashForLookup } from "./services/encryption";
 
 // Database storage implementation using PostgreSQL via Drizzle ORM
 
@@ -74,7 +75,13 @@ export class DatabaseStorage implements IStorage {
   }
 
   async getUserByPhoneNumber(phoneNumber: string): Promise<User | undefined> {
-    const [user] = await db.select().from(users).where(eq(users.phoneNumber, phoneNumber));
+    const hash = hashForLookup(phoneNumber);
+    const [user] = await db.select().from(users).where(
+      or(
+        eq(users.phoneNumberHash, hash),
+        eq(users.phoneNumber, phoneNumber)
+      )
+    );
     return user || undefined;
   }
 

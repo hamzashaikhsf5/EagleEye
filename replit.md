@@ -5,6 +5,18 @@ Production-ready golf course booking management portal with PostgreSQL database 
 
 ## Recent Changes
 
+### February 15, 2026 - Comprehensive Data Encryption
+- AES-256-GCM encryption for all sensitive user data in database
+- Credential usernames: encrypted with ciphertext/iv/tag columns, plaintext masked as "[encrypted]"
+- Credential passwords: encrypted with ciphertext/iv/tag columns (was plaintext in passwordEncrypted)
+- User phone numbers: encrypted with ciphertext/iv/tag, SHA-256 hash for SMS lookup (phoneNumberHash)
+- Payment card cardholder names: encrypted with ciphertext/iv/tag columns
+- Payment card billing zips: encrypted with ciphertext/iv/tag columns
+- Card numbers and CVVs already encrypted (prior implementation)
+- Backward compatible: decrypt only if ciphertext columns populated, falls back to legacy data
+- Phone number hashing uses E.164 normalization for consistent lookup
+- Encryption key derived from SESSION_SECRET environment variable
+
 ### February 15, 2026 - Complete UI Redesign (Figma-Based)
 - Replaced top navbar with sidebar layout (desktop sidebar + mobile hamburger menu with animations)
 - New green color palette: #0E3B2E primary, #F7F9F8 backgrounds, #E6EAE8 borders

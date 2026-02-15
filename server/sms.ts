@@ -10,8 +10,7 @@ import { bookTeeTime, courseRegistry } from "./services/automation";
  * Normalize phone number to E.164 format
  * Twilio sends numbers like +1234567890
  */
-function normalizePhoneNumber(phoneNumber: string): string {
-  // Remove all non-digit characters except +
+export function normalizePhoneNumber(phoneNumber: string): string {
   return phoneNumber.replace(/[^\d+]/g, '');
 }
 
