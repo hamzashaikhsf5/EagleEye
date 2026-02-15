@@ -1,0 +1,58 @@
+You are working inside my existing Replit “EagleEye TeeTime Agent” app repo. I recreated the UI in Figma and exported the code. I attached the exported UI source as `src.zip` plus `package.json`, `vite.config.ts`, `postcss.config.mjs`, and `ATTRIBUTIONS.md`.
+
+GOAL
+Update the app’s FRONTEND UI to match the Figma mockup (layout, typography, spacing, colors, components, nav), while keeping all existing backend routes/APIs intact. Replace the current UI with the new mockup UI and wire it to real data where possible.
+
+INPUTS (available in workspace root)
+- `/mnt/data/src.zip` (Figma export source code)
+- `/mnt/data/package.json` (dependencies used by the Figma export)
+- `/mnt/data/vite.config.ts`
+- `/mnt/data/postcss.config.mjs`
+- `/mnt/data/ATTRIBUTIONS.md`
+
+IMPORTANT CONSTRAINTS
+- Do NOT break any existing backend endpoints, auth, or Twilio webhook flows.
+- Keep existing environment variables and server logic unchanged unless UI needs a small compatible update (e.g., adding a missing GET route for UI display).
+- Prefer minimal, safe refactors. If you must refactor routing/components, keep diffs clean and explain.
+- The Figma export likely uses “figma:asset/…” imports that won’t resolve in this repo. Replace those with (a) existing local assets if available, or (b) a simple placeholder/gradient/inline SVG that preserves the design intent. Do NOT leave “figma:asset/*” imports in the final code.
+
+TASKS
+1) Inspect current repo structure to identify the frontend root (common patterns: `client/`, `frontend/`, `src/`, `apps/web/`, etc.) and how it is bundled (Vite/React).
+2) Unzip `src.zip` and migrate the exported UI into the repo’s frontend location.
+   - Preserve component structure (shadcn/ui-like components under `components/ui/*` if present).
+   - Keep TypeScript/React conventions consistent with the repo.
+3) Update dependencies:
+   - Compare the Figma export `package.json` with the repo’s current package.json.
+   - Add missing deps used by the exported UI (lucide-react, motion/react, sonner, clsx, tailwind-merge, radix/shadcn deps, etc.).
+   - Install without upgrading unrelated packages unless required.
+4) Tailwind/Vite setup:
+   - Ensure Tailwind is correctly configured in THIS repo (the export uses Tailwind v4 via `@tailwindcss/vite` and a minimal `postcss.config.mjs`).
+   - If the repo already uses Tailwind v3/v4, keep the existing system and adapt the styles accordingly; avoid a risky migration unless the repo is already close to v4.
+5) Routing & Navigation:
+   - The exported UI has views like: Dashboard, Courses, Credentials, Payments, Bookings.
+   - Map these views to the existing app routes/pages (React Router if used) OR keep the state-based view switching if that matches the current architecture.
+   - Ensure the sidebar/top-nav and mobile menu function correctly.
+6) Replace mock data with real data (best-effort):
+   - If the repo already has APIs for courses/credentials/bookings/payments, wire the UI to them.
+   - If an API doesn’t exist, keep the UI but leave a clearly marked TODO and keep mock data minimal.
+   - Never block rendering on missing data; show empty states/loading.
+7) Align UI to product reality:
+   - Replace placeholder names (e.g., “Pebble Beach…”) with real supported courses from the database if available.
+   - Credentials section should reflect how EagleEye stores course login credentials (but do not expose passwords—mask them).
+   - Bookings page should show upcoming/past bookings if the API exists; otherwise keep the empty state.
+8) Quality bar / acceptance criteria:
+   - App builds and runs successfully in Replit.
+   - No TypeScript build errors.
+   - No broken imports.
+   - No remaining “figma:asset/*” imports.
+   - UI matches the Figma export structure closely (spacing, cards, typography, nav).
+   - Backend unaffected (existing endpoints still work).
+
+DELIVERABLES
+- A PR-style summary of what changed (files added/modified).
+- Any new routes/components documented briefly.
+- Notes on any parts left as TODO due to missing backend endpoints.
+
+START BY
+- Unzipping `src.zip`, reviewing `app/App.tsx` as the reference UI, and identifying where to place it in the current repo.
+- Then implement the migration and dependency updates incrementally, verifying the app runs after each major step.

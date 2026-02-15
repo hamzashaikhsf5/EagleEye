@@ -5,6 +5,17 @@ Production-ready golf course booking management portal with PostgreSQL database 
 
 ## Recent Changes
 
+### February 15, 2026 - Complete UI Redesign (Figma-Based)
+- Replaced top navbar with sidebar layout (desktop sidebar + mobile hamburger menu with animations)
+- New green color palette: #0E3B2E primary, #F7F9F8 backgrounds, #E6EAE8 borders
+- CSS variable-based theming with full dark mode support via `.dark` class overrides
+- Rounded cards (24px/32px border radius), bold/black font weights, Inter font
+- Redesigned all pages: Dashboard, Courses, Credentials, Payment Cards, Bookings, Auth, 404
+- AppLayout component (`client/src/components/app-layout.tsx`) wraps all authenticated pages
+- PageShell component updated to use AppLayout with auth guard
+- Installed `motion` (for sidebar animations) and `sonner` packages
+- All backend functionality preserved: routing (wouter), data hooks (tanstack query), API calls
+
 ### February 08, 2026 - Secure Credit Card Management
 - ✅ Added `payment_cards` table with AES-256-GCM encrypted card number and CVV
 - ✅ Server-side encryption utility (`server/services/encryption.ts`) using SESSION_SECRET

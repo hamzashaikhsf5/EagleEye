@@ -1,12 +1,133 @@
 import { Link } from "wouter";
 import { PageShell } from "@/components/page-shell";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useCredentials, useBookings, useCourses, usePaymentCards } from "@/lib/hooks";
-import { Calendar, MapPin, CreditCard, Plus, ArrowRight, Wallet } from "lucide-react";
+import {
+  Calendar,
+  Key,
+  CreditCard,
+  Globe,
+  Plus,
+  ChevronRight,
+  ArrowUpRight,
+} from "lucide-react";
 import { format, parseISO } from "date-fns";
+import type { Booking } from "@shared/schema";
+
+function DashboardCard({
+  title,
+  subtitle,
+  icon: Icon,
+  children,
+  actions,
+  className,
+}: {
+  title: string;
+  subtitle?: string;
+  icon: any;
+  children: React.ReactNode;
+  actions?: React.ReactNode;
+  className?: string;
+}) {
+  return (
+    <div
+      className={`bg-card border border-[var(--eagle-border)] rounded-[24px] p-8 shadow-sm hover:shadow-md transition-shadow flex flex-col h-full ${className || ""}`}
+    >
+      <div className="flex justify-between items-start mb-6">
+        <div>
+          <h3 className="text-xl font-bold text-[var(--eagle-text)] leading-tight">
+            {title}
+          </h3>
+          {subtitle && (
+            <p className="text-sm text-[var(--eagle-text-muted)] font-medium mt-1">
+              {subtitle}
+            </p>
+          )}
+        </div>
+        <div className="p-3 bg-[var(--eagle-green-light)] rounded-2xl text-[var(--eagle-green)]">
+          <Icon size={20} />
+        </div>
+      </div>
+      <div className="flex-1">{children}</div>
+      {actions && <div className="mt-8 space-y-3">{actions}</div>}
+    </div>
+  );
+}
+
+function PrimaryButton({
+  label,
+  icon: Icon,
+  href,
+  variant = "primary",
+}: {
+  label: string;
+  icon?: any;
+  href?: string;
+  variant?: "primary" | "secondary";
+}) {
+  const className =
+    variant === "primary"
+      ? "w-full py-3.5 rounded-xl font-bold text-sm flex items-center justify-center gap-2 transition-all duration-200 cursor-pointer bg-[var(--eagle-green)] text-white hover:bg-[var(--eagle-green-hover)] shadow-sm active:scale-[0.98]"
+      : "w-full py-3.5 rounded-xl font-bold text-sm flex items-center justify-center gap-2 transition-all duration-200 cursor-pointer bg-card border border-[var(--eagle-border)] text-[var(--eagle-text)] hover:bg-[var(--eagle-green-light)] active:scale-[0.98]";
+
+  const content = (
+    <>
+      {Icon && <Icon size={18} />}
+      {label}
+    </>
+  );
+
+  if (href) {
+    return (
+      <Link href={href}>
+        <button className={className}>{content}</button>
+      </Link>
+    );
+  }
+
+  return <button className={className}>{content}</button>;
+}
+
+function EmptyState({
+  message,
+  description,
+}: {
+  message: string;
+  description: string;
+}) {
+  return (
+    <div className="flex flex-col items-center justify-center text-center py-10 opacity-60">
+      <div className="w-16 h-16 bg-[var(--eagle-green-light)] rounded-full flex items-center justify-center mb-4">
+        <Calendar size={32} className="text-[var(--eagle-green)]/20" />
+      </div>
+      <h4 className="font-bold text-[var(--eagle-text)] mb-1">{message}</h4>
+      <p className="text-sm text-[var(--eagle-text-muted)] max-w-[240px] leading-relaxed">
+        {description}
+      </p>
+    </div>
+  );
+}
+
+function StatItem({
+  label,
+  value,
+  colorClass,
+}: {
+  label: string;
+  value: string | number;
+  colorClass?: string;
+}) {
+  return (
+    <div className="text-center px-4 border-r border-[var(--eagle-border)] last:border-0">
+      <p className={`text-2xl font-black mb-0.5 ${colorClass || "text-[var(--eagle-text)]"}`}>
+        {value}
+      </p>
+      <p className="text-[11px] font-bold text-[var(--eagle-text-muted)] uppercase tracking-widest">
+        {label}
+      </p>
+    </div>
+  );
+}
 
 export default function DashboardPage() {
   const { data: credentials, isLoading: credentialsLoading } = useCredentials();
@@ -14,249 +135,225 @@ export default function DashboardPage() {
   const { data: courses, isLoading: coursesLoading } = useCourses();
   const { data: paymentCards, isLoading: cardsLoading } = usePaymentCards();
 
-  const getStatusColor = (status: string) => {
-    switch (status) {
-      case "confirmed":
-        return "bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-300";
-      case "pending":
-        return "bg-yellow-100 text-yellow-800 dark:bg-yellow-900 dark:text-yellow-300";
-      case "failed":
-        return "bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-300";
-      case "connected":
-        return "bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-300";
-      case "invalid":
-        return "bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-300";
-      default:
-        return "bg-gray-100 text-gray-800 dark:bg-gray-900 dark:text-gray-300";
-    }
-  };
+  const upcomingBookings =
+    bookings
+      ?.filter((booking: Booking) => {
+        const bookingDate = parseISO(booking.date);
+        return bookingDate >= new Date();
+      })
+      .slice(0, 3) || [];
 
-  const upcomingBookings = bookings?.filter(booking => {
-    const bookingDate = parseISO(booking.date);
-    return bookingDate >= new Date();
-  }).slice(0, 3) || [];
+  const connectedCredentials =
+    credentials?.filter((cred) => cred.status === "connected").length || 0;
 
-  const connectedCredentials = credentials?.filter(cred => cred.status === "connected").length || 0;
+  const isLoading = credentialsLoading || bookingsLoading || coursesLoading || cardsLoading;
 
   return (
-    <PageShell title="Dashboard">
-      <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
-        {/* Upcoming Bookings Card */}
-        <Card className="md:col-span-2">
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <div>
-              <CardTitle className="text-lg font-medium">Upcoming Bookings</CardTitle>
-              <CardDescription>Your next tee times</CardDescription>
-            </div>
-            <Calendar className="h-5 w-5 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
+    <PageShell
+      title="User Dashboard"
+      subtitle="Manage your agents, credentials, and payments."
+    >
+      <div className="flex gap-3 mb-2">
+        <div className="bg-[var(--eagle-green)]/5 px-4 py-2 rounded-xl flex items-center gap-2 border border-[var(--eagle-green)]/10">
+          <div className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+          <span className="text-xs font-bold text-[var(--eagle-green)]">
+            System Active
+          </span>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+        <div className="lg:col-span-8">
+          <DashboardCard
+            title="Upcoming Bookings"
+            subtitle="Your next tee times"
+            icon={Calendar}
+          >
             {bookingsLoading ? (
-              <div className="space-y-3">
-                {[1, 2, 3].map((i) => (
-                  <div key={i} className="flex items-center justify-between">
-                    <div className="space-y-1">
-                      <Skeleton className="h-4 w-32" />
-                      <Skeleton className="h-3 w-24" />
-                    </div>
-                    <Skeleton className="h-6 w-16" />
-                  </div>
-                ))}
+              <div className="space-y-3 py-6">
+                <Skeleton className="h-12 w-full rounded-xl" />
+                <Skeleton className="h-12 w-full rounded-xl" />
               </div>
             ) : upcomingBookings.length > 0 ? (
               <div className="space-y-3">
-                {upcomingBookings.map((booking) => {
-                  const course = courses?.find(c => c.id === booking.courseId);
+                {upcomingBookings.map((booking: Booking) => {
+                  const course = courses?.find((c) => c.id === booking.courseId);
                   return (
-                    <div key={booking.id} className="flex items-center justify-between p-3 bg-gray-50 dark:bg-gray-800 rounded-lg" data-testid={`booking-card-${booking.id}`}>
+                    <div
+                      key={booking.id}
+                      className="flex items-center justify-between p-4 bg-[var(--eagle-green-light)] rounded-2xl"
+                    >
                       <div className="space-y-1">
-                        <p className="font-medium text-sm" data-testid={`booking-course-${booking.id}`}>
+                        <p className="font-bold text-sm">
                           {course?.name || "Unknown Course"}
                         </p>
-                        <p className="text-xs text-muted-foreground" data-testid={`booking-datetime-${booking.id}`}>
-                          {format(parseISO(booking.date), "MMM dd, yyyy")} at {booking.time} • {booking.players} players
+                        <p className="text-xs text-[var(--eagle-text-muted)]">
+                          {format(parseISO(booking.date), "MMM dd, yyyy")} at{" "}
+                          {booking.time} - {booking.players} players
                         </p>
                       </div>
-                      <Badge className={getStatusColor(booking.status)} data-testid={`booking-status-${booking.id}`}>
+                      <span
+                        className={`text-xs font-bold px-3 py-1 rounded-full ${
+                          booking.status === "confirmed"
+                            ? "bg-emerald-100 text-emerald-700"
+                            : booking.status === "pending"
+                            ? "bg-amber-100 text-amber-700"
+                            : "bg-red-100 text-red-700"
+                        }`}
+                      >
                         {booking.status}
-                      </Badge>
+                      </span>
                     </div>
                   );
                 })}
-                <Link href="/bookings">
-                  <Button variant="outline" size="sm" className="w-full mt-2" data-testid="link-view-all-bookings">
-                    View All Bookings <ArrowRight className="ml-2 h-4 w-4" />
-                  </Button>
-                </Link>
               </div>
             ) : (
-              <div className="text-center py-6">
-                <Calendar className="mx-auto h-12 w-12 text-gray-400" />
-                <h3 className="mt-2 text-sm font-medium text-gray-900 dark:text-gray-100">No upcoming bookings</h3>
-                <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
-                  Your future tee times will appear here.
+              <EmptyState
+                message="No upcoming bookings"
+                description="Your future tee times will appear here as the agent secures them."
+              />
+            )}
+          </DashboardCard>
+        </div>
+
+        <div className="lg:col-span-4">
+          <DashboardCard
+            title="Credentials"
+            subtitle="Connected courses"
+            icon={Key}
+            actions={
+              <>
+                <PrimaryButton
+                  label="Manage Credentials"
+                  variant="secondary"
+                  href="/credentials"
+                  icon={ChevronRight}
+                />
+                <PrimaryButton
+                  label="Add Credential"
+                  icon={Plus}
+                  href="/credentials?add=true"
+                />
+              </>
+            }
+          >
+            {credentialsLoading ? (
+              <div className="flex flex-col items-center justify-center py-6">
+                <Skeleton className="h-10 w-10 rounded-xl mb-2" />
+                <Skeleton className="h-4 w-32" />
+              </div>
+            ) : (
+              <div className="flex flex-col items-center justify-center py-6">
+                <p className="text-4xl font-black text-[var(--eagle-green)]">
+                  {connectedCredentials}
+                </p>
+                <p className="text-sm font-medium text-[var(--eagle-text-muted)] mt-1">
+                  of {credentials?.length || 0} courses connected
                 </p>
               </div>
             )}
-          </CardContent>
-        </Card>
+          </DashboardCard>
+        </div>
 
-        {/* Credentials Summary Card */}
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <div>
-              <CardTitle className="text-lg font-medium">Credentials</CardTitle>
-              <CardDescription>Connected courses</CardDescription>
-            </div>
-            <CreditCard className="h-5 w-5 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            {credentialsLoading ? (
-              <div className="space-y-3">
-                <Skeleton className="h-8 w-16" />
-                <Skeleton className="h-4 w-full" />
-                <Skeleton className="h-8 w-full" />
-              </div>
-            ) : (
-              <div className="space-y-4">
-                <div className="text-center">
-                  <div className="text-2xl font-bold text-primary" data-testid="connected-credentials-count">
-                    {connectedCredentials}
-                  </div>
-                  <p className="text-sm text-muted-foreground">
-                    of {credentials?.length || 0} courses connected
-                  </p>
-                </div>
-                <div className="space-y-2">
-                  <Link href="/credentials">
-                    <Button variant="outline" size="sm" className="w-full" data-testid="link-manage-credentials">
-                      Manage Credentials <ArrowRight className="ml-2 h-4 w-4" />
-                    </Button>
-                  </Link>
-                  <Link href="/credentials?add=true">
-                    <Button size="sm" className="w-full" data-testid="link-add-credential">
-                      <Plus className="mr-2 h-4 w-4" />
-                      Add Credential
-                    </Button>
-                  </Link>
-                </div>
-              </div>
-            )}
-          </CardContent>
-        </Card>
-
-        {/* Payment Cards Card */}
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <div>
-              <CardTitle className="text-lg font-medium">Payment Cards</CardTitle>
-              <CardDescription>Cards on file</CardDescription>
-            </div>
-            <Wallet className="h-5 w-5 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
+        <div className="lg:col-span-6">
+          <DashboardCard
+            title="Payment Cards"
+            subtitle="Cards on file"
+            icon={CreditCard}
+            actions={
+              <>
+                <PrimaryButton
+                  label="Manage Cards"
+                  variant="secondary"
+                  href="/payment-cards"
+                  icon={ChevronRight}
+                />
+                <PrimaryButton
+                  label="Add Card"
+                  icon={Plus}
+                  href="/payment-cards"
+                />
+              </>
+            }
+          >
             {cardsLoading ? (
-              <div className="space-y-3">
-                <Skeleton className="h-8 w-16" />
-                <Skeleton className="h-4 w-full" />
-                <Skeleton className="h-8 w-full" />
+              <div className="flex flex-col items-center justify-center py-6">
+                <Skeleton className="h-10 w-10 rounded-xl mb-2" />
+                <Skeleton className="h-4 w-32" />
               </div>
             ) : (
-              <div className="space-y-4">
-                <div className="text-center">
-                  <div className="text-2xl font-bold text-primary">
-                    {paymentCards?.length || 0}
-                  </div>
-                  <p className="text-sm text-muted-foreground">
-                    {paymentCards?.some((c: any) => c.isDefault) ? "Default card set" : "No default card"}
-                  </p>
-                </div>
-                <div className="space-y-2">
-                  <Link href="/payment-cards">
-                    <Button variant="outline" size="sm" className="w-full">
-                      Manage Cards <ArrowRight className="ml-2 h-4 w-4" />
-                    </Button>
-                  </Link>
-                  <Link href="/payment-cards">
-                    <Button size="sm" className="w-full">
-                      <Plus className="mr-2 h-4 w-4" />
-                      Add Card
-                    </Button>
-                  </Link>
-                </div>
+              <div className="flex flex-col items-center justify-center py-6">
+                <p className="text-4xl font-black text-[var(--eagle-text)]">
+                  {paymentCards?.length || 0}
+                </p>
+                <p className="text-sm font-medium text-[var(--eagle-text-muted)] mt-1">
+                  {paymentCards?.some((c: any) => c.isDefault)
+                    ? "Default card set"
+                    : "No default card found"}
+                </p>
               </div>
             )}
-          </CardContent>
-        </Card>
+          </DashboardCard>
+        </div>
 
-        {/* Supported Courses Card */}
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <div>
-              <CardTitle className="text-lg font-medium">Supported Courses</CardTitle>
-              <CardDescription>Available for booking</CardDescription>
-            </div>
-            <MapPin className="h-5 w-5 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
+        <div className="lg:col-span-6">
+          <DashboardCard
+            title="Supported Courses"
+            subtitle="Available for booking"
+            icon={Globe}
+            actions={
+              <PrimaryButton
+                label="Browse All Courses"
+                variant="secondary"
+                href="/courses"
+                icon={ArrowUpRight}
+              />
+            }
+          >
             {coursesLoading ? (
-              <div className="space-y-3">
-                <Skeleton className="h-8 w-16" />
-                <Skeleton className="h-4 w-full" />
-                <Skeleton className="h-8 w-full" />
+              <div className="flex flex-col items-center justify-center py-6">
+                <Skeleton className="h-10 w-10 rounded-xl mb-2" />
+                <Skeleton className="h-4 w-32" />
               </div>
             ) : (
-              <div className="space-y-4">
-                <div className="text-center">
-                  <div className="text-2xl font-bold text-primary" data-testid="total-courses-count">
-                    {courses?.length || 0}
-                  </div>
-                  <p className="text-sm text-muted-foreground">courses available</p>
-                </div>
-                <Link href="/courses">
-                  <Button variant="outline" size="sm" className="w-full" data-testid="link-browse-courses">
-                    Browse All Courses <ArrowRight className="ml-2 h-4 w-4" />
-                  </Button>
-                </Link>
+              <div className="flex flex-col items-center justify-center py-6">
+                <p className="text-4xl font-black text-emerald-600">
+                  {courses?.length || 0}
+                </p>
+                <p className="text-sm font-medium text-[var(--eagle-text-muted)] mt-1">
+                  courses currently available
+                </p>
               </div>
             )}
-          </CardContent>
-        </Card>
+          </DashboardCard>
+        </div>
 
-        {/* Quick Stats Card */}
-        <Card className="md:col-span-2">
-          <CardHeader>
-            <CardTitle className="text-lg font-medium">Quick Overview</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-center">
-              <div>
-                <div className="text-xl font-bold text-primary" data-testid="stat-total-bookings">
-                  {bookings?.length || 0}
-                </div>
-                <p className="text-xs text-muted-foreground">Total Bookings</p>
-              </div>
-              <div>
-                <div className="text-xl font-bold text-primary" data-testid="stat-total-credentials">
-                  {credentials?.length || 0}
-                </div>
-                <p className="text-xs text-muted-foreground">Total Credentials</p>
-              </div>
-              <div>
-                <div className="text-xl font-bold text-green-600" data-testid="stat-connected-credentials">
-                  {connectedCredentials}
-                </div>
-                <p className="text-xs text-muted-foreground">Connected</p>
-              </div>
-              <div>
-                <div className="text-xl font-bold text-primary" data-testid="stat-upcoming-bookings">
-                  {upcomingBookings.length}
-                </div>
-                <p className="text-xs text-muted-foreground">Upcoming</p>
-              </div>
+        <div className="lg:col-span-12">
+          <div className="bg-card border border-[var(--eagle-border)] rounded-[32px] p-8 shadow-sm">
+            <h3 className="text-sm font-bold text-[var(--eagle-text-muted)] uppercase tracking-widest mb-8 text-center">
+              Quick Overview
+            </h3>
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-y-8">
+              <StatItem
+                label="Total Bookings"
+                value={bookings?.length || 0}
+              />
+              <StatItem
+                label="Total Credentials"
+                value={credentials?.length || 0}
+              />
+              <StatItem
+                label="Connected"
+                value={connectedCredentials}
+                colorClass="text-emerald-600"
+              />
+              <StatItem
+                label="Upcoming"
+                value={upcomingBookings.length}
+              />
             </div>
-          </CardContent>
-        </Card>
+          </div>
+        </div>
       </div>
     </PageShell>
   );
